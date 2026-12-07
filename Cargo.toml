@@ -19,7 +19,7 @@ http-types = { package = "http", version = "1" }
 # 外すとプロバイダーが 1 つもなくなり、最初の TLS 接続で失敗する。
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
