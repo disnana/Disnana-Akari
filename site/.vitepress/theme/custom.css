@@ -22,7 +22,7 @@
   line-height: 1.85;
 }
 
-/* Wide API tables should scroll locally rather than widen the page. */
+/* 横長の API 表はページ全体ではなく表の中でスクロールする。 */
 .vp-doc table {
   display: block;
   max-width: 100%;
@@ -48,7 +48,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Keep code blocks horizontally scrollable without splitting source lines. */
+/* コードの行を分割せず、ブロック内で横スクロールする。 */
 .vp-doc div[class*='language-'] pre {
   overflow-x: auto;
 }
@@ -58,8 +58,31 @@
     max-width: 100%;
   }
 
+  /* 390px 幅でも本文に 358px を確保する。ノッチの安全領域も維持。 */
   .VPDoc {
-    padding-top: 24px;
+    padding: 24px max(16px, env(safe-area-inset-right)) 64px max(16px, env(safe-area-inset-left));
+  }
+
+  .VPDoc .content,
+  .VPDoc .content-container {
+    padding-inline: 0;
+    max-width: 100%;
+  }
+
+  .VPNavBar .container {
+    padding-inline: 16px;
+  }
+
+  .VPLocalNav .menu {
+    padding-left: max(16px, env(safe-area-inset-left));
+  }
+
+  .VPLocalNavOutlineDropdown {
+    margin-right: max(12px, env(safe-area-inset-right));
+  }
+
+  .vp-doc {
+    font-size: 16px;
   }
 
   .vp-doc h1 {
@@ -69,8 +92,9 @@
   }
 
   .vp-doc h2 {
-    margin-top: 28px;
-    padding-top: 18px;
+    margin-top: 30px;
+    padding-top: 0;
+    border-top: 0;
     font-size: 22px;
     line-height: 1.45;
   }
@@ -87,12 +111,13 @@
   }
 
   .vp-doc div[class*='language-'] {
-    margin: 16px 0;
-    border-radius: 8px;
+    margin: 14px 0 20px;
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 10px;
   }
 
   .vp-doc div[class*='language-'] code {
-    padding: 0 16px;
+    padding: 0 12px;
     font-size: 13px;
   }
 
@@ -104,7 +129,30 @@
 
   .vp-doc th,
   .vp-doc td {
-    padding: 8px 12px;
+    padding: 8px 10px;
+  }
+
+  .vp-doc .custom-block {
+    padding: 12px 14px;
+    border-radius: 10px;
+  }
+
+  .vp-doc :is(ul, ol) {
+    padding-left: 1.25em;
+  }
+
+  .vp-doc img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .VPDocFooter .prev-next {
+    gap: 12px;
+  }
+
+  .VPDocFooter .pager-link {
+    padding: 12px 14px;
+    border-radius: 10px;
   }
 
   .VPLocalNav .menu,
@@ -113,7 +161,29 @@
   }
 }
 
+/* タブレットでは標準の広い余白を抑え、PC では読みやすい最大幅を維持する。 */
+@media (min-width: 768px) and (max-width: 959px) {
+  .VPDoc {
+    padding-inline: 32px;
+  }
+}
+
+@media (min-width: 960px) {
+  .VPDoc .content-container {
+    max-width: 800px;
+  }
+  .vp-doc div[class*='language-'] {
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 10px;
+  }
+}
+
 @media (max-width: 359px) {
+  .VPDoc {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
   .VPNavBarTitle .title {
     font-size: 14px;
   }
