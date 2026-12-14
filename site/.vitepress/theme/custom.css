@@ -48,9 +48,71 @@
   overflow-wrap: anywhere;
 }
 
-/* コードの行を分割せず、ブロック内で横スクロールする。 */
+/* コード枠は本文内に収め、pre だけを横スクロールさせる。
+ * コピー操作はスクロール領域の外に置く（VitePress 標準のボタンを使用）。 */
+.vp-doc div[class*='language-'] {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+}
+
 .vp-doc div[class*='language-'] pre {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-top: 48px;
+  scrollbar-width: thin;
+}
+
+.vp-doc div[class*='language-'] pre > code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  padding-inline: 16px;
+}
+
+.vp-doc div[class*='language-'] > button.copy {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  opacity: 1;
+}
+
+.vp-doc div[class*='language-'] > span.lang {
+  top: 14px;
+  left: 16px;
+  right: auto;
+  opacity: 1;
+  pointer-events: none;
+}
+
+.vp-doc div[class*='language-'] > button.copy:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: -3px;
+}
+
+/* 行番号付きブロックでは標準テーマのガターを維持する。 */
+.vp-doc div[class*='language-'].line-numbers-mode pre {
+  padding-left: 32px;
+}
+
+.vp-doc div[class*='language-'].line-numbers-mode .line-numbers-wrapper {
+  padding-top: 48px;
 }
 
 @media (max-width: 767px) {
@@ -110,21 +172,24 @@
     line-height: 1.75;
   }
 
-  .vp-doc div[class*='language-'] {
+  .vp-doc div[class*='language-'],
+  .vp-doc .vp-code-group .blocks {
     margin: 14px 0 20px;
-    border: 1px solid var(--vp-c-divider);
-    border-radius: 10px;
+    max-width: 100%;
+    min-width: 0;
   }
 
-  .vp-doc div[class*='language-'] code {
-    padding: 0 12px;
+  .vp-doc .vp-code-group .tabs {
+    margin-inline: 0;
+  }
+
+  .vp-doc .vp-code-group .blocks div[class*='language-'] {
+    margin: 0;
+  }
+
+  .vp-doc div[class*='language-'] pre > code {
+    padding-inline: 12px;
     font-size: 13px;
-  }
-
-  .vp-doc div[class*='language-'] > button.copy {
-    width: 44px;
-    height: 44px;
-    opacity: 1;
   }
 
   .vp-doc th,
@@ -171,10 +236,6 @@
 @media (min-width: 960px) {
   .VPDoc .content-container {
     max-width: 800px;
-  }
-  .vp-doc div[class*='language-'] {
-    border: 1px solid var(--vp-c-divider);
-    border-radius: 10px;
   }
 }
 
