@@ -1,4 +1,4 @@
-/* 標準テーマに、色と日本語フォントだけを足す。 */
+/* 標準テーマに、色・日本語組版・レスポンシブ調整を足す。 */
 :root {
   --vp-font-family-base: 'Inter', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --vp-c-brand-1: #b45309;
@@ -22,8 +22,105 @@
   line-height: 1.85;
 }
 
+/* Wide API tables should scroll locally rather than widen the page. */
 .vp-doc table {
-  display: table;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.vp-doc th,
+.vp-doc td {
+  overflow-wrap: anywhere;
+}
+
+.VPDoc .content,
+.VPDoc .content-container,
+.VPDoc .main {
+  min-width: 0;
+}
+
+.vp-doc :is(h1, h2, h3, h4) {
+  overflow-wrap: anywhere;
+}
+
+.vp-doc :not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
+/* Keep code blocks horizontally scrollable without splitting source lines. */
+.vp-doc div[class*='language-'] pre {
+  overflow-x: auto;
+}
+
+@media (max-width: 767px) {
+  .VPDoc:not(.has-aside) .container {
+    max-width: 100%;
+  }
+
+  .VPDoc {
+    padding-top: 24px;
+  }
+
+  .vp-doc h1 {
+    font-size: 28px;
+    line-height: 1.4;
+    letter-spacing: -0.02em;
+  }
+
+  .vp-doc h2 {
+    margin-top: 28px;
+    padding-top: 18px;
+    font-size: 22px;
+    line-height: 1.45;
+  }
+
+  .vp-doc h3 {
+    margin-top: 24px;
+    font-size: 19px;
+    line-height: 1.5;
+  }
+
+  .vp-doc p,
+  .vp-doc li {
+    line-height: 1.75;
+  }
+
+  .vp-doc div[class*='language-'] {
+    margin: 16px 0;
+    border-radius: 8px;
+  }
+
+  .vp-doc div[class*='language-'] code {
+    padding: 0 16px;
+    font-size: 13px;
+  }
+
+  .vp-doc div[class*='language-'] > button.copy {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+  }
+
+  .vp-doc th,
+  .vp-doc td {
+    padding: 8px 12px;
+  }
+
+  .VPLocalNav .menu,
+  .VPLocalNavOutlineDropdown button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 359px) {
+  .VPNavBarTitle .title {
+    font-size: 14px;
+  }
+
+  .VPLocalNavOutlineDropdown button {
+    font-size: 11px;
+  }
 }
 
 /* 日本語を単語の途中で折り返さない（対応ブラウザーのみ）。 */
