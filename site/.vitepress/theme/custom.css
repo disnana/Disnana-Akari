@@ -1,4 +1,4 @@
-/* 標準テーマに、色と日本語フォントだけを足す。 */
+/* 標準テーマに、色・日本語組版・レスポンシブ調整を足す。 */
 :root {
   --vp-font-family-base: 'Inter', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --vp-c-brand-1: #b45309;
@@ -22,8 +22,260 @@
   line-height: 1.85;
 }
 
+/* 横長の API 表はページ全体ではなく表の中でスクロールする。 */
 .vp-doc table {
-  display: table;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.vp-doc th,
+.vp-doc td {
+  overflow-wrap: anywhere;
+}
+
+.VPDoc .content,
+.VPDoc .content-container,
+.VPDoc .main {
+  min-width: 0;
+}
+
+.vp-doc :is(h1, h2, h3, h4) {
+  overflow-wrap: anywhere;
+}
+
+.vp-doc :not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
+/* コード枠は本文内に収め、pre だけを横スクロールさせる。
+ * コピー操作はスクロール領域の外に置く（VitePress 標準のボタンを使用）。 */
+.vp-doc div[class*='language-'] {
+  --akari-code-padding: 16px;
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+}
+
+.vp-doc div[class*='language-'] pre {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-top: 48px;
+  scrollbar-width: thin;
+}
+
+.vp-doc div[class*='language-'] pre > code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  padding-inline: var(--akari-code-padding);
+}
+
+/* 強調行と差分行の余白をコード本体と揃える。 */
+.vp-doc div[class*='language-'] code :is(.highlighted, .diff) {
+  margin-inline: calc(-1 * var(--akari-code-padding));
+  padding-inline: var(--akari-code-padding);
+  width: calc(100% + 2 * var(--akari-code-padding));
+}
+
+.vp-doc div[class*='language-'] code .diff::before {
+  left: 3px;
+}
+
+.vp-doc div[class*='language-'] > button.copy {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  opacity: 1;
+}
+
+.vp-doc div[class*='language-'] > span.lang {
+  top: 14px;
+  left: var(--akari-code-padding);
+  right: auto;
+  opacity: 1;
+  pointer-events: none;
+}
+
+.vp-doc div[class*='language-']:hover > button.copy + span.lang,
+.vp-doc div[class*='language-'] > button.copy:focus + span.lang {
+  opacity: 1;
+}
+
+.vp-doc div[class*='language-'] > button.copy:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: -3px;
+}
+
+/* 行番号の左余白は標準テーマの外枠側だけで確保する。 */
+.vp-doc div[class*='language-'].line-numbers-mode > span.lang {
+  left: calc(32px + var(--akari-code-padding));
+}
+
+.vp-doc div[class*='language-'].line-numbers-mode .line-numbers-wrapper {
+  padding-top: 48px;
+}
+
+@media (max-width: 767px) {
+  .VPDoc:not(.has-aside) .container {
+    max-width: 100%;
+  }
+
+  /* 390px 幅でも本文に 358px を確保する。ノッチの安全領域も維持。 */
+  .VPDoc {
+    padding: 24px max(16px, env(safe-area-inset-right)) 64px max(16px, env(safe-area-inset-left));
+  }
+
+  .VPDoc .content,
+  .VPDoc .content-container {
+    padding-inline: 0;
+    max-width: 100%;
+  }
+
+  .VPNavBar .wrapper {
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+  }
+
+  .VPLocalNav .menu {
+    padding: 0 16px;
+    padding-left: max(16px, env(safe-area-inset-left));
+  }
+
+  .VPLocalNav .VPLocalNavOutlineDropdown {
+    padding: 0 16px 0 8px;
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+
+  .VPLocalNav .VPLocalNavOutlineDropdown .items {
+    top: 100%;
+  }
+
+  .vp-doc {
+    font-size: 16px;
+  }
+
+  .vp-doc h1 {
+    font-size: 28px;
+    line-height: 1.4;
+    letter-spacing: -0.02em;
+  }
+
+  .vp-doc h2 {
+    margin-top: 30px;
+    padding-top: 0;
+    border-top: 0;
+    font-size: 22px;
+    line-height: 1.45;
+  }
+
+  .vp-doc h3 {
+    margin-top: 24px;
+    font-size: 19px;
+    line-height: 1.5;
+  }
+
+  .vp-doc p,
+  .vp-doc li {
+    line-height: 1.75;
+  }
+
+  .vp-doc div[class*='language-'],
+  .vp-doc .vp-code-group .blocks {
+    margin: 14px 0 20px;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .vp-doc .vp-code-group .tabs {
+    margin-inline: 0;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .vp-doc .vp-code-group .blocks div[class*='language-'] {
+    margin: 0;
+  }
+
+  .vp-doc div[class*='language-'] {
+    --akari-code-padding: 12px;
+  }
+
+  .vp-doc div[class*='language-'] pre > code,
+  .vp-doc .line-numbers-wrapper {
+    font-size: 13px;
+  }
+
+  .vp-doc th,
+  .vp-doc td {
+    padding: 8px 10px;
+  }
+
+  .vp-doc .custom-block {
+    padding: 12px 14px;
+    border-radius: 10px;
+  }
+
+  .vp-doc :is(ul, ol) {
+    padding-left: 1.25em;
+  }
+
+  .vp-doc img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .VPDocFooter .prev-next {
+    gap: 12px;
+  }
+
+  .VPDocFooter .pager-link {
+    padding: 12px 14px;
+    border-radius: 10px;
+  }
+
+  .VPLocalNav .menu,
+  .VPLocalNavOutlineDropdown button {
+    min-height: 44px;
+  }
+}
+
+/* 目次とサイドバーが並ぶ広い画面だけ本文を拡張する。 */
+@media (min-width: 1440px) {
+  .VPDoc.has-aside.has-sidebar .content-container {
+    max-width: 800px;
+  }
+}
+
+@media (max-width: 359px) {
+  .VPDoc {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  .VPNavBarTitle .title {
+    font-size: 14px;
+  }
+
+  .VPLocalNavOutlineDropdown button {
+    font-size: 11px;
+  }
 }
 
 /* 日本語を単語の途中で折り返さない（対応ブラウザーのみ）。 */
