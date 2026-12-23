@@ -134,15 +134,19 @@ impl ModernComponent {
                 spoiler,
                 contents,
             } => {
-                let mut value =
-                    serde_json::json!({"type":17,"components":contents.wire_components()?});
+                let mut value = serde_json::Map::new();
+                value.insert("type".into(), serde_json::json!(17));
+                value.insert(
+                    "components".into(),
+                    serde_json::json!(contents.wire_components()?),
+                );
                 if let Some(color) = color {
-                    value["accent_color"] = serde_json::json!(color);
+                    value.insert("accent_color".into(), serde_json::json!(color));
                 }
                 if let Some(spoiler) = spoiler {
-                    value["spoiler"] = serde_json::json!(spoiler);
+                    value.insert("spoiler".into(), serde_json::json!(spoiler));
                 }
-                Ok(value)
+                Ok(serde_json::Value::Object(value))
             }
         }
     }
