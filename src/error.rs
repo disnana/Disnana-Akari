@@ -252,6 +252,8 @@ pub enum HandlerKind {
     SlashCommand,
     /// ボタンです。
     Button,
+    /// Overflow Menu の操作項目です。
+    MenuAction,
     /// 文字列の選択メニューです。
     Select,
     /// ユーザーの選択メニューです。
@@ -281,6 +283,7 @@ impl HandlerKind {
             Self::UserCommand => "ユーザーコマンド",
             Self::MessageCommand => "メッセージコマンド",
             Self::Button => "ボタン",
+            Self::MenuAction => "メニュー操作項目",
             Self::Select => "セレクト",
             Self::UserSelect => "ユーザーセレクト",
             Self::RoleSelect => "ロールセレクト",
