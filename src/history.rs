@@ -1,4 +1,8 @@
-use twilight_http::{Client, Error as HttpError, response::DeserializeBodyError};
+use twilight_http::{
+    Client, Error as HttpError,
+    request::TryIntoRequest,
+    response::{DeserializeBodyError, marker::ListBody},
+};
 use twilight_model::{
     channel::Message,
     id::{
@@ -7,7 +11,7 @@ use twilight_model::{
     },
 };
 
-use crate::rest_pagination::advance_after;
+use crate::{component_compat::MessageResponse, rest_pagination::advance_after};
 
 const MAX_PAGE_SIZE: u16 = 100;
 
@@ -78,13 +82,21 @@ impl<'http> MessageHistory<'http> {
             .unwrap_or(MAX_PAGE_SIZE)
             .min(MAX_PAGE_SIZE);
         let request = self.http.channel_messages(self.channel).limit(limit);
-        let response = match self.cursor {
-            HistoryCursor::Latest => request.await?,
-            HistoryCursor::Before(id) => request.before(id).await?,
-            HistoryCursor::After(id) => request.after(id).await?,
-            HistoryCursor::Around(id) => request.around(id).await?,
+        let request = match self.cursor {
+            HistoryCursor::Latest => request.try_into_request()?,
+            HistoryCursor::Before(id) => request.before(id).try_into_request()?,
+            HistoryCursor::After(id) => request.after(id).try_into_request()?,
+            HistoryCursor::Around(id) => request.around(id).try_into_request()?,
         };
-        let mut messages = response.models().await?;
+        let mut messages: Vec<_> = self
+            .http
+            .request::<ListBody<MessageResponse>>(request)
+            .await?
+            .models()
+            .await?
+            .into_iter()
+            .map(|MessageResponse(message)| message)
+            .collect();
         let limit = usize::from(limit);
         let newest = validate_page(&mut messages, self.channel, self.cursor, limit)?;
         let (Some(oldest), Some(newest)) = (messages.first().map(|message| message.id), newest)

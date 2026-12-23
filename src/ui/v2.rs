@@ -305,6 +305,7 @@ impl std::fmt::Debug for ComponentsV2 {
 
 impl ComponentsV2 {
     /// 見出しごとに開閉できる部分を追加します。開閉は Discord クライアント内で完結します。
+    /// Twilight 0.18 の受信メッセージでは、この部品は `Component::Unknown(24)` になります。
     pub fn collapsible(mut self, mut items: Vec<CollapsibleItem>) -> Self {
         for item in &mut items {
             self.attachment_limits = self

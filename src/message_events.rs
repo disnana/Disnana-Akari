@@ -13,6 +13,7 @@ use twilight_model::{
         Attachment, ChannelMention,
         message::{Component, Embed, Mention, MessageCall, MessageFlags},
     },
+    gateway::event::GatewayEvent,
     gateway::{
         OpCode,
         event::GatewayEventDeserializer,
@@ -31,7 +32,7 @@ use twilight_model::{
 };
 
 use crate::{
-    Error, ReactionRemoveEmoji, Result,
+    Error, ReactionRemoveEmoji, Result, component_compat,
     interactions::{RadioSubmission, capture_modal_radios},
 };
 
@@ -375,8 +376,11 @@ pub(crate) fn decode_text_with_options(
             // Twilight 0.18 は、部分更新でも完全な Message を要求する。
             Some("MESSAGE_UPDATE") if types.contains(EventTypeFlags::MESSAGE_UPDATE) => {
                 return Some(
-                    serde_json::from_str::<Dispatch<MessageUpdate>>(&json)
-                        .map(|payload| IncomingEvent::MessageUpdate(payload.d))
+                    serde_json::from_str::<Dispatch<&serde_json::value::RawValue>>(&json)
+                        .and_then(|payload| {
+                            component_compat::decode_message(payload.d.get().as_bytes())
+                        })
+                        .map(IncomingEvent::MessageUpdate)
                         .map_err(Error::MessageUpdateDecode),
                 );
             }
@@ -419,7 +423,7 @@ pub(crate) fn decode_text_with_options(
             _ => {}
         }
     }
-    match parse(json, types) {
+    match parse_message_event(json, types) {
         Ok(event) => event.map(|event| Ok(IncomingEvent::Standard(event.into()))),
         Err(error) => Some(
             decode_member_rate_limit(&error, types)
@@ -509,9 +513,42 @@ fn decode_redacted_automod(error: &ReceiveMessageError, types: EventTypeFlags) -
         .map(Event::AutoModerationActionExecution)
 }
 
+fn parse_message_event(
+    json: String,
+    types: EventTypeFlags,
+) -> std::result::Result<Option<GatewayEvent>, ReceiveMessageError> {
+    parse(json, types).or_else(|error| {
+        #[derive(Deserialize, serde::Serialize)]
+        struct Dispatch<'a> {
+            op: u8,
+            s: u64,
+            t: &'a str,
+            d: serde_json::Value,
+        }
+
+        let retry = || {
+            let ReceiveMessageErrorType::Deserializing { event } = error.kind() else {
+                return None;
+            };
+            let mut wire: Dispatch<'_> = serde_json::from_str(event).ok()?;
+            let message = match wire.t {
+                "MESSAGE_CREATE" => &mut wire.d,
+                "INTERACTION_CREATE" => wire.d.get_mut("message")?,
+                _ => return None,
+            };
+            if !component_compat::normalize_message(message) {
+                return None;
+            }
+            let json = serde_json::to_string(&wire).ok()?;
+            parse(json, types).ok()
+        };
+        retry().ok_or(error)
+    })
+}
+
 fn decode_interaction(json: String, types: EventTypeFlags) -> Option<Result<IncomingEvent>> {
     let radios = capture_modal_radios(&json);
-    let event = parse(json, types).transpose()?;
+    let event = parse_message_event(json, types).transpose()?;
     Some(event.map_err(Error::from).and_then(|event| {
         let event = match event.into() {
             Event::InteractionCreate(interaction)
