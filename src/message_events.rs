@@ -340,13 +340,13 @@ pub(crate) fn lost_gateway_event(error: &Error, relevant: EventTypeFlags) -> boo
 pub(crate) fn decode_text(
     json: String,
     types: EventTypeFlags,
-    capture_radios: bool,
+    capture_extras: bool,
 ) -> Option<Result<IncomingEvent>> {
     decode_text_with_options(
         json,
         types,
         GatewayDecodeOptions {
-            capture_modal_extras: capture_radios,
+            capture_modal_extras: capture_extras,
             ..GatewayDecodeOptions::default()
         },
     )
@@ -510,18 +510,18 @@ fn decode_redacted_automod(error: &ReceiveMessageError, types: EventTypeFlags) -
 }
 
 fn decode_interaction(json: String, types: EventTypeFlags) -> Option<Result<IncomingEvent>> {
-    let radios = capture_modal_extras(&json);
+    let extras = capture_modal_extras(&json);
     let event = parse(json, types).transpose()?;
     Some(event.map_err(Error::from).and_then(|event| {
         let event = match event.into() {
             Event::InteractionCreate(interaction)
                 if interaction.0.kind == InteractionType::ModalSubmit =>
             {
-                let radios = radios?;
-                if radios.is_empty() {
+                let extras = extras?;
+                if extras.is_empty() {
                     Event::InteractionCreate(interaction)
                 } else {
-                    return Ok(IncomingEvent::ModalWithExtras(interaction, radios));
+                    return Ok(IncomingEvent::ModalWithExtras(interaction, extras));
                 }
             }
             event => event,
