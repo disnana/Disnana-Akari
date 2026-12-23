@@ -192,22 +192,31 @@ pub(crate) fn modern_v2_request(
     let files = AttachmentManager::new()
         .set_files(message.attachments.iter().collect())
         .set_ids(ids);
-    let mut body = serde_json::json!({
-        "components": message.wire_components()?,
-        "allowed_mentions": AllowedMentions::default(),
-    });
+    let mut data = serde_json::Map::new();
+    data.insert(
+        "components".into(),
+        serde_json::json!(message.wire_components()?),
+    );
+    data.insert(
+        "allowed_mentions".into(),
+        serde_json::json!(AllowedMentions::default()),
+    );
     if let Some(flags) = flags {
-        body["flags"] = serde_json::json!(flags);
+        data.insert("flags".into(), serde_json::json!(flags));
     }
     if let Some(reply) = reply {
-        body["message_reference"] = serde_json::json!(reply);
+        data.insert("message_reference".into(), serde_json::json!(reply));
     }
     if !files.is_empty() {
-        body["attachments"] = serde_json::json!(files.get_partial_attachments());
+        data.insert(
+            "attachments".into(),
+            serde_json::json!(files.get_partial_attachments()),
+        );
     }
-    if let Some(kind) = callback {
-        body = serde_json::json!({"type":kind,"data":body});
-    }
+    let body = match callback {
+        Some(kind) => serde_json::json!({"type":kind,"data":data}),
+        None => serde_json::Value::Object(data),
+    };
     let request = Request::builder(route)
         .use_authorization_token(matches!(route, Route::CreateMessage { .. }));
     Ok(if files.is_empty() {
