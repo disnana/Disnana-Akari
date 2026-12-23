@@ -60,7 +60,7 @@ use localizations::validate_distinct_names;
 pub(crate) use localizations::validate_options;
 pub use settings::CommandSettings;
 use settings::{SettingsByKind, create_configured_command};
-pub(crate) use v2_attachments::edit_v2_response;
+pub(crate) use v2_attachments::{edit_v2_response, modern_v2_request};
 use validation::validate_command_size;
 
 /// 一つのサーバー、またはアプリ全体に登録するアプリコマンド一覧です。

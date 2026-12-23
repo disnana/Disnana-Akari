@@ -1866,6 +1866,26 @@ impl<'a> Context<'a> {
         message.validate()?;
         message.validate_attachment_references(&[])?;
         validation::channel_message_upload_size(&message.attachments)?;
+        if message.has_modern_components() {
+            use twilight_model::channel::message::{MessageReference, MessageReferenceType};
+            let request = slash::modern_v2_request(
+                &twilight_http::routing::Route::CreateMessage {
+                    channel_id: self.message.channel_id.get(),
+                },
+                message,
+                Some(MessageFlags::IS_COMPONENTS_V2),
+                &[],
+                None,
+                Some(&MessageReference {
+                    kind: MessageReferenceType::Default,
+                    channel_id: Some(self.message.channel_id),
+                    guild_id: None,
+                    message_id: Some(self.message.id),
+                    fail_if_not_exists: None,
+                }),
+            )?;
+            return channel_ui::send_create_message(self.http, request).await;
+        }
         if message.has_premium_button() {
             return channel_ui::reply_with_premium_button(
                 self.http,
