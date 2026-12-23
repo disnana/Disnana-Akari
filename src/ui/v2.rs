@@ -110,6 +110,10 @@ pub struct ComponentsV2 {
 
 #[derive(Clone, Debug)]
 enum ModernComponent {
+    Thumbnail {
+        section: Component,
+        size: ThumbnailSize,
+    },
     Container {
         color: Option<u32>,
         spoiler: Option<bool>,
@@ -120,6 +124,11 @@ enum ModernComponent {
 impl ModernComponent {
     fn wire(&self) -> Result<serde_json::Value> {
         match self {
+            Self::Thumbnail { section, size } => {
+                let mut value = serde_json::to_value(section).map_err(Error::handler)?;
+                value["accessory"]["size"] = serde_json::json!(*size as u8);
+                Ok(value)
+            }
             Self::Container {
                 color,
                 spoiler,
@@ -140,6 +149,7 @@ impl ModernComponent {
 
     fn check<'a>(&'a self, limits: &mut Limits<'a>, in_container: bool) -> Result<()> {
         match self {
+            Self::Thumbnail { section, .. } => limits.check(section),
             Self::Container {
                 color, contents, ..
             } => {
@@ -157,9 +167,27 @@ impl ModernComponent {
 
     fn check_references(&self, check: &impl Fn(&str) -> Result<()>) -> Result<()> {
         match self {
+            Self::Thumbnail { section, .. } => check_component_file_references(section, check),
             Self::Container { contents, .. } => contents.check_references(check),
         }
     }
+}
+
+/// セクションのサムネイルの表示サイズです。レスポンシブ指定は表示幅が狭いときに縮小されます。
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(u8)]
+pub enum ThumbnailSize {
+    /// 大。狭い画面では縮小します。
+    #[default]
+    LargeResponsive = 0,
+    /// 固定の大サイズです。
+    Large = 1,
+    /// 中。狭い画面では縮小します。
+    MediumResponsive = 2,
+    /// 固定の中サイズです。
+    Medium = 3,
+    /// 固定の小サイズです。
+    Small = 4,
 }
 
 impl std::fmt::Debug for ComponentsV2 {
@@ -230,20 +258,20 @@ impl ComponentsV2 {
         text: impl IntoIterator<Item = impl Into<String>>,
         thumbnail: Media,
     ) -> Self {
-        let MediaGalleryItem {
-            description,
-            media,
-            spoiler,
-        } = thumbnail.0;
-        self.section(
-            text,
-            Component::Thumbnail(Thumbnail {
-                description: description.map(Some),
-                id: None,
-                media,
-                spoiler,
-            }),
-        )
+        self.component(thumbnail_section(text, thumbnail))
+    }
+
+    /// サムネイルの表示サイズを指定してセクションを追加します。
+    pub fn section_with_sized_thumbnail(
+        self,
+        text: impl IntoIterator<Item = impl Into<String>>,
+        thumbnail: Media,
+        size: ThumbnailSize,
+    ) -> Self {
+        self.push_modern(ModernComponent::Thumbnail {
+            section: thumbnail_section(text, thumbnail),
+            size,
+        })
     }
 
     fn section(
@@ -251,13 +279,42 @@ impl ComponentsV2 {
         text: impl IntoIterator<Item = impl Into<String>>,
         accessory: Component,
     ) -> Self {
-        self.component(Component::Section(Section {
-            accessory: Box::new(accessory),
-            components: text.into_iter().map(text_display).collect(),
-            id: None,
-        }))
+        self.component(section_component(text, accessory))
     }
+}
 
+fn thumbnail_section(
+    text: impl IntoIterator<Item = impl Into<String>>,
+    thumbnail: Media,
+) -> Component {
+    let MediaGalleryItem {
+        description,
+        media,
+        spoiler,
+    } = thumbnail.0;
+    section_component(
+        text,
+        Component::Thumbnail(Thumbnail {
+            description: description.map(Some),
+            id: None,
+            media,
+            spoiler,
+        }),
+    )
+}
+
+fn section_component(
+    text: impl IntoIterator<Item = impl Into<String>>,
+    accessory: Component,
+) -> Component {
+    Component::Section(Section {
+        accessory: Box::new(accessory),
+        components: text.into_iter().map(text_display).collect(),
+        id: None,
+    })
+}
+
+impl ComponentsV2 {
     /// 1〜10 件のメディアをギャラリーに並べます。
     pub fn media_gallery(self, items: impl IntoIterator<Item = Media>) -> Self {
         self.component(Component::MediaGallery(MediaGallery {
@@ -455,6 +512,23 @@ impl ComponentsV2 {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn sized_thumbnail_is_encoded_inside_a_container() -> Result<()> {
+    let message = ComponentsV2::new().container(
+        0,
+        ComponentsV2::new().section_with_sized_thumbnail(
+            ["sample"],
+            Media::new("https://example.com/a.png"),
+            ThumbnailSize::Small,
+        ),
+    );
+    message.validate()?;
+    let wire = serde_json::to_value(message.wire_components()?).map_err(Error::handler)?;
+    assert_eq!(wire[0]["components"][0]["accessory"]["size"], 4);
+    Ok(())
 }
 
 fn check_component_file_references(
