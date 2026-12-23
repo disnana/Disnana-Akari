@@ -110,6 +110,7 @@ pub struct ComponentsV2 {
 
 #[derive(Clone, Debug)]
 enum ModernComponent {
+    Collapsible(Vec<CollapsibleItem>),
     Thumbnail {
         section: Component,
         size: ThumbnailSize,
@@ -124,6 +125,13 @@ enum ModernComponent {
 impl ModernComponent {
     fn wire(&self) -> Result<serde_json::Value> {
         match self {
+            Self::Collapsible(items) => {
+                let items = items
+                    .iter()
+                    .map(CollapsibleItem::wire)
+                    .collect::<Result<Vec<_>>>()?;
+                Ok(serde_json::json!({"type":24,"items":items}))
+            }
             Self::Thumbnail { section, size } => {
                 let mut value = serde_json::to_value(section).map_err(Error::handler)?;
                 value["accessory"]["size"] = serde_json::json!(*size as u8);
@@ -149,6 +157,18 @@ impl ModernComponent {
 
     fn check<'a>(&'a self, limits: &mut Limits<'a>, in_container: bool) -> Result<()> {
         match self {
+            Self::Collapsible(items) => {
+                if !(1..=10).contains(&items.len()) {
+                    return Err(Error::InvalidUi(
+                        "折りたたみには項目を 1〜10 個指定してください。",
+                    ));
+                }
+                limits.add_count(1)?;
+                for item in items {
+                    item.check(limits)?;
+                }
+                Ok(())
+            }
             Self::Thumbnail { section, .. } => limits.check(section),
             Self::Container {
                 color, contents, ..
@@ -167,9 +187,78 @@ impl ModernComponent {
 
     fn check_references(&self, check: &impl Fn(&str) -> Result<()>) -> Result<()> {
         match self {
+            Self::Collapsible(items) => {
+                for item in items {
+                    item.contents.check_references(check)?;
+                }
+                Ok(())
+            }
             Self::Thumbnail { section, .. } => check_component_file_references(section, check),
             Self::Container { contents, .. } => contents.check_references(check),
         }
+    }
+}
+
+/// 折りたたみの見出しと、開いたときに表示する内容です。
+#[derive(Clone, Debug)]
+#[must_use]
+pub struct CollapsibleItem {
+    label: String,
+    description: Option<String>,
+    expanded: bool,
+    contents: ComponentsV2,
+}
+
+impl CollapsibleItem {
+    /// 見出しと表示する部品を指定します。中にコンテナーや別の折りたたみは置けません。
+    pub fn new(label: impl Into<String>, contents: ComponentsV2) -> Self {
+        Self {
+            label: label.into(),
+            description: None,
+            expanded: false,
+            contents,
+        }
+    }
+
+    /// 見出しの下に説明を表示します。最大 100 文字です。
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// 初期状態を指定します。既定では閉じています。
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = expanded;
+        self
+    }
+
+    fn wire(&self) -> Result<serde_json::Value> {
+        let mut data = serde_json::json!({"label":self.label,"expanded":self.expanded,"components":self.contents.wire_components()?});
+        if let Some(description) = &self.description {
+            data["description"] = serde_json::json!(description);
+        }
+        Ok(data)
+    }
+
+    fn check<'a>(&'a self, limits: &mut Limits<'a>) -> Result<()> {
+        let invalid = |text: &str| text.trim().is_empty() || exceeds_character_limit(text, 100);
+        if invalid(&self.label) || self.description.as_deref().is_some_and(invalid) {
+            return Err(Error::InvalidUi(
+                "折りたたみ項目の見出しと説明は 1〜100 文字にしてください。",
+            ));
+        }
+        if self.contents.components.is_empty()
+            || self
+                .contents
+                .modern
+                .iter()
+                .any(|(_, node)| matches!(node, ModernComponent::Collapsible(_)))
+        {
+            return Err(Error::InvalidUi(
+                "折りたたみ項目には部品が必要です。折りたたみの入れ子は使えません。",
+            ));
+        }
+        limits.check_message(&self.contents, true)
     }
 }
 
@@ -201,6 +290,16 @@ impl std::fmt::Debug for ComponentsV2 {
 }
 
 impl ComponentsV2 {
+    /// 見出しごとに開閉できる部分を追加します。開閉は Discord クライアント内で完結します。
+    pub fn collapsible(mut self, mut items: Vec<CollapsibleItem>) -> Self {
+        for item in &mut items {
+            self.attachment_limits = self
+                .attachment_limits
+                .restrict(item.contents.attachment_limits);
+            self.attachments.append(&mut item.contents.attachments);
+        }
+        self.push_modern(ModernComponent::Collapsible(items))
+    }
     pub(crate) fn has_modern_components(&self) -> bool {
         !self.modern.is_empty()
     }
@@ -528,6 +627,33 @@ fn sized_thumbnail_is_encoded_inside_a_container() -> Result<()> {
     message.validate()?;
     let wire = serde_json::to_value(message.wire_components()?).map_err(Error::handler)?;
     assert_eq!(wire[0]["components"][0]["accessory"]["size"], 4);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn collapsible_validates_children_and_counts_them() -> Result<()> {
+    let item = |body| CollapsibleItem::new("details", body).expanded(true);
+    let valid = ComponentsV2::new().collapsible(vec![item(ComponentsV2::new().text("one"))]);
+    valid.validate()?;
+    let wire = serde_json::to_value(valid.wire_components()?).map_err(Error::handler)?;
+    assert_eq!(wire[0]["items"][0]["expanded"], true);
+    assert!(
+        ComponentsV2::new()
+            .collapsible(vec![item(valid)])
+            .validate()
+            .is_err()
+    );
+    let mut body = ComponentsV2::new();
+    for _ in 0..40 {
+        body = body.text("text");
+    }
+    assert!(
+        ComponentsV2::new()
+            .collapsible(vec![item(body)])
+            .validate()
+            .is_err()
+    );
     Ok(())
 }
 

@@ -2,7 +2,7 @@ use std::env;
 
 use disnana_akari::{
     Bot, Error, Result, SlashCommands, SlashContext,
-    ui::{ComponentsV2, Media, ThumbnailSize},
+    ui::{CollapsibleItem, ComponentsV2, Media, ThumbnailSize},
 };
 
 #[tokio::main(flavor = "current_thread")]
@@ -15,13 +15,31 @@ async fn main() -> Result<()> {
     commands.register(
         "ui-demo",
         "Akari の UI を試す",
-        vec![SlashCommands::string_option("feature", "thumbnail", false)],
+        vec![SlashCommands::string_option(
+            "feature",
+            "thumbnail / collapsible",
+            false,
+        )],
         demo,
     )?;
     Bot::from_env()?.with_slash_commands(commands).start().await
 }
 
 async fn demo(ctx: &mut SlashContext<'_>) -> Result<()> {
+    if ctx.string("feature") == Some("collapsible") {
+        let message = ComponentsV2::new().collapsible(vec![
+            CollapsibleItem::new(
+                "開いてください",
+                ComponentsV2::new().text("閉じた状態から開けました。"),
+            ),
+            CollapsibleItem::new(
+                "開いた状態",
+                ComponentsV2::new().text("この項目は最初から見えます。"),
+            )
+            .expanded(true),
+        ]);
+        return ctx.reply_v2_ephemeral(&message).await;
+    }
     let image = || Media::new("https://cdn.discordapp.com/embed/avatars/0.png");
     let message = ComponentsV2::new()
         .section_with_sized_thumbnail(["大（固定）"], image(), ThumbnailSize::Large)

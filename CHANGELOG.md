@@ -7,6 +7,7 @@
 Discord の新しいコンポーネントに対応します。
 
 - Components V2 のサムネイルのサイズを `ThumbnailSize` で指定できます。
+- `CollapsibleItem` で部品を折りたたみ、初期の開閉状態を指定できます。
 
 ## 0.4.0
 
