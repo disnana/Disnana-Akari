@@ -715,6 +715,91 @@ impl RadioGroup {
 pub(crate) enum ModalField {
     Standard(Component),
     Radio(RadioGroup),
+    Color(ColorPicker),
+}
+
+/// 透明度を含まない 24 ビット RGB 色です。
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct RgbColor(u32);
+
+impl RgbColor {
+    /// 赤・緑・青の成分を指定します。
+    pub const fn from_rgb(red: u8, green: u8, blue: u8) -> Self {
+        Self(((red as u32) << 16) | ((green as u32) << 8) | blue as u32)
+    }
+
+    /// 0x000000〜0xFFFFFF の整数を色に変換します。
+    pub const fn from_u32(value: u32) -> Option<Self> {
+        if value <= 0xFF_FF_FF {
+            Some(Self(value))
+        } else {
+            None
+        }
+    }
+
+    /// 色を 24 ビット RGB 整数として返します。
+    pub const fn value(self) -> u32 {
+        self.0
+    }
+}
+
+/// モーダルに置く色の選択欄です。
+#[derive(Clone, Debug)]
+#[must_use]
+pub struct ColorPicker {
+    pub(crate) custom_id: String,
+    pub(crate) label: String,
+    pub(crate) description: Option<String>,
+    pub(crate) required: bool,
+    pub(crate) default_color: Option<RgbColor>,
+}
+
+impl ColorPicker {
+    /// 入力欄の ID とラベルを指定します。
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            custom_id: id.into(),
+            label: label.into(),
+            description: None,
+            required: true,
+            default_color: None,
+        }
+    }
+
+    /// ラベルの下に説明を表示します。
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// 選択を必須にするか指定します。既定は必須です。
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    /// 最初に選ばれている色を指定します。
+    pub fn default_color(mut self, color: RgbColor) -> Self {
+        self.default_color = Some(color);
+        self
+    }
+
+    fn validate<'a>(&'a self, ids: &mut HashSet<&'a str>) -> Result<()> {
+        check_custom_id(ids, &self.custom_id)?;
+        if self.label.trim().is_empty()
+            || exceeds_character_limit(&self.label, 45)
+            || self
+                .description
+                .as_deref()
+                .is_some_and(|text| exceeds_character_limit(text, 100))
+        {
+            return Err(Error::InvalidUi(
+                "色選択欄のラベルは 1〜45 文字、説明は 100 文字以下にしてください。",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Discord の入力フォームです。1 つ以上の入力欄を追加してから開きます。
@@ -727,6 +812,11 @@ pub struct Modal {
 }
 
 impl Modal {
+    /// Label に入れた Color Picker をフォームに追加します。
+    pub fn color_picker(mut self, input: ColorPicker) -> Self {
+        self.components.push(ModalField::Color(input));
+        self
+    }
     /// 送信イベントと対応する ID と、フォームのタイトルを設定します。
     pub fn new(custom_id: impl Into<String>, title: impl Into<String>) -> Self {
         Self {
@@ -853,6 +943,10 @@ impl Modal {
                     input.validate(&mut ids)?;
                     continue;
                 }
+                ModalField::Color(input) => {
+                    input.validate(&mut ids)?;
+                    continue;
+                }
                 ModalField::Standard(component) => component,
             };
             let Component::Label(label) = component else {
@@ -898,8 +992,8 @@ impl Modal {
             .iter()
             .map(|item| match item {
                 ModalField::Standard(component) => Ok(component.clone()),
-                ModalField::Radio(_) => Err(Error::InvalidUi(
-                    "ラジオグループは拡張モーダルとして送信してください。",
+                ModalField::Radio(_) | ModalField::Color(_) => Err(Error::InvalidUi(
+                    "この入力欄は拡張モーダルとして送信してください。",
                 )),
             })
             .collect::<Result<_>>()?;

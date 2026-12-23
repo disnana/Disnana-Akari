@@ -208,7 +208,7 @@ pub mod prelude {
 }
 
 use hooks::{Hooks, InfoReporter, Reporter};
-use interactions::RadioSubmission;
+use interactions::ModalExtraSubmission;
 use permissions::{PermissionResolver, check_permissions};
 use timing::Pending;
 
@@ -855,7 +855,7 @@ impl Bot {
         let receive = gateways.drive(
             event_types,
             GatewayDecodeOptions {
-                capture_modal_radios: events.interaction_handlers.has_modals(),
+                capture_modal_extras: events.interaction_handlers.has_modals(),
                 capture_member_fields: member_cache.is_some(),
                 voice_notifications,
             },
@@ -871,7 +871,7 @@ impl Bot {
                 observe_startup(startup.as_ref(), shard, &event);
                 let derived = gateway.observe_derived_gateway_event(&event);
                 let cache = message_cache.as_ref().map(|cache| cache.shard(shard));
-                let Some((event, radio)) = route_gateway_event(
+                let Some((event, extra_fields)) = route_gateway_event(
                     event,
                     &events,
                     &permissions,
@@ -889,7 +889,7 @@ impl Bot {
                 dispatch_gateway_event(
                     gateway,
                     event,
-                    radio,
+                    extra_fields,
                     cache,
                     &message_ingress,
                     &interaction_ingress,
@@ -939,7 +939,7 @@ impl Bot {
 fn dispatch_gateway_event(
     gateway: &mut gateway_runtime::GatewaySession,
     event: Event,
-    radio: Vec<RadioSubmission>,
+    extra_fields: Vec<ModalExtraSubmission>,
     cache: Option<MessageCacheRoute<'_>>,
     messages: &GatewayMessageIngress<'_>,
     interactions: &GatewayInteractionIngress<'_>,
@@ -964,7 +964,7 @@ fn dispatch_gateway_event(
             messages.route(message.message, gateway.own_id(), gateway_rtt, cache)
         }
         Event::InteractionCreate(interaction) => {
-            interactions.route(interaction.0, radio, gateway_rtt)
+            interactions.route(interaction.0, extra_fields, gateway_rtt)
         }
         Event::GatewayClose(Some(frame)) => {
             messages.hooks.reporter.report(
@@ -1058,7 +1058,7 @@ impl GatewayInteractionIngress<'_> {
     fn route(
         &self,
         interaction: Interaction,
-        radio: Vec<RadioSubmission>,
+        extra_fields: Vec<ModalExtraSubmission>,
         gateway_rtt: Option<Duration>,
     ) {
         let queue = if let Some(queue) = self.confirmations
@@ -1075,7 +1075,10 @@ impl GatewayInteractionIngress<'_> {
             return;
         };
         if let Err(error) = queue.try_send(Pending::new(
-            InteractionEvent { interaction, radio },
+            InteractionEvent {
+                interaction,
+                extra_fields,
+            },
             gateway_rtt,
         )) {
             queue_busy_response(self.busy, error.into_inner(), self.hooks);
@@ -1145,14 +1148,20 @@ async fn dispatch_interaction(
     http: &Client,
     hooks: &Hooks,
 ) {
-    let (InteractionEvent { interaction, radio }, timing) = pending.begin();
+    let (
+        InteractionEvent {
+            interaction,
+            extra_fields,
+        },
+        timing,
+    ) = pending.begin();
     if matches!(
         interaction.kind,
         InteractionType::MessageComponent | InteractionType::ModalSubmit
     ) {
         events
             .interaction_handlers
-            .dispatch(http, &interaction, timing, hooks, &radio)
+            .dispatch(http, &interaction, timing, hooks, &extra_fields)
             .await;
     } else if let Some(commands) = slash {
         commands.dispatch(http, &interaction, timing, hooks).await;
@@ -1284,7 +1293,7 @@ enum DerivedGatewayEvent {
 
 struct InteractionEvent {
     interaction: Interaction,
-    radio: Vec<RadioSubmission>,
+    extra_fields: Vec<ModalExtraSubmission>,
 }
 
 fn route_cached_member(
@@ -1338,7 +1347,7 @@ fn route_gateway_event(
         Option<MemberCacheRoute<'_>>,
         Option<DerivedGatewayEvent>,
     ),
-) -> Option<(Event, Vec<RadioSubmission>)> {
+) -> Option<(Event, Vec<ModalExtraSubmission>)> {
     let event = match members {
         Some(members) => route_cached_member(event, members, events, queue, reporter)?,
         None => event,
@@ -1358,7 +1367,7 @@ fn route_gateway_event(
     {
         permissions.clear_shard(shard);
     }
-    let (event, radio) = forward_lifecycle_event(event, queue, reporter, cache)?;
+    let (event, extra_fields) = forward_lifecycle_event(event, queue, reporter, cache)?;
     if matches!(event, Event::Ready(_))
         && let Some(cache) = cache
     {
@@ -1387,7 +1396,7 @@ fn route_gateway_event(
         );
         return None;
     }
-    Some((event, radio))
+    Some((event, extra_fields))
 }
 
 fn forward_lifecycle_event(
@@ -1395,7 +1404,7 @@ fn forward_lifecycle_event(
     queue: &mpsc::Sender<MessageEvent>,
     reporter: &hooks::Reporter,
     cache: Option<MessageCacheRoute<'_>>,
-) -> Option<(Event, Vec<RadioSubmission>)> {
+) -> Option<(Event, Vec<ModalExtraSubmission>)> {
     let (event, name) = match event {
         Ok(IncomingEvent::MessageUpdate(update)) => {
             let cached = cache.and_then(|cache| cache.edit(&update));
@@ -1466,8 +1475,8 @@ fn forward_lifecycle_event(
         Ok(IncomingEvent::MemberUpdate(member, _)) => {
             return Some((Event::MemberUpdate(member), Vec::new()));
         }
-        Ok(IncomingEvent::ModalWithRadio(interaction, radio)) => {
-            return Some((Event::InteractionCreate(interaction), radio));
+        Ok(IncomingEvent::ModalWithExtras(interaction, extra_fields)) => {
+            return Some((Event::InteractionCreate(interaction), extra_fields));
         }
         Err(error) => {
             reporter.report(ErrorSource::Gateway, None, &error);

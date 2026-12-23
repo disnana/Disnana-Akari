@@ -2910,7 +2910,7 @@ pub(crate) mod tests {
             let pending = crate::timing::Pending::new(
                 crate::InteractionEvent {
                     interaction: interaction.clone(),
-                    radio: Vec::new(),
+                    extra_fields: Vec::new(),
                 },
                 None,
             );

@@ -9,6 +9,7 @@ Discord の新しいコンポーネントに対応します。
 - Components V2 のサムネイルのサイズを `ThumbnailSize` で指定できます。
 - `CollapsibleItem` で部品を折りたたみ、初期の開閉状態を指定できます。
 - `OverflowMenu` を行やセクションに配置し、`Events::on_menu_action` で選択を処理できます。
+- モーダルに `ColorPicker` を追加し、選択した値を `RgbColor` で受け取れます。
 
 ## 0.4.0
 
