@@ -126,7 +126,11 @@ impl ModernComponent {
         match self {
             Self::Thumbnail { section, size } => {
                 let mut value = serde_json::to_value(section).map_err(Error::handler)?;
-                value["accessory"]["size"] = serde_json::json!(*size as u8);
+                let accessory = value
+                    .get_mut("accessory")
+                    .and_then(serde_json::Value::as_object_mut)
+                    .ok_or(Error::InvalidUi("サムネイルのデータを読み込めません。"))?;
+                accessory.insert("size".into(), serde_json::json!(*size as u8));
                 Ok(value)
             }
             Self::Container {
