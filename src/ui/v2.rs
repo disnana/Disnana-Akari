@@ -241,11 +241,17 @@ impl CollapsibleItem {
     }
 
     fn wire(&self) -> Result<serde_json::Value> {
-        let mut data = serde_json::json!({"label":self.label,"expanded":self.expanded,"components":self.contents.wire_components()?});
+        let mut data = serde_json::Map::new();
+        data.insert("label".into(), serde_json::json!(self.label));
+        data.insert("expanded".into(), serde_json::json!(self.expanded));
+        data.insert(
+            "components".into(),
+            serde_json::json!(self.contents.wire_components()?),
+        );
         if let Some(description) = &self.description {
-            data["description"] = serde_json::json!(description);
+            data.insert("description".into(), serde_json::json!(description));
         }
-        Ok(data)
+        Ok(serde_json::Value::Object(data))
     }
 
     fn check<'a>(&'a self, limits: &mut Limits<'a>) -> Result<()> {
