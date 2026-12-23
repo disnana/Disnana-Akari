@@ -1,8 +1,11 @@
 use std::env;
 
 use disnana_akari::{
-    Bot, Error, Result, SlashCommands, SlashContext,
-    ui::{CollapsibleItem, ComponentsV2, Media, ThumbnailSize},
+    Bot, Error, Events, Result, SlashCommands, SlashContext,
+    ui::{
+        CollapsibleItem, ComponentsV2, Media, MenuActionItem, OverflowMenu, OverflowMenuGroup,
+        ThumbnailSize,
+    },
 };
 
 #[tokio::main(flavor = "current_thread")]
@@ -17,15 +20,42 @@ async fn main() -> Result<()> {
         "Akari の UI を試す",
         vec![SlashCommands::string_option(
             "feature",
-            "thumbnail / collapsible",
+            "thumbnail / collapsible / overflow",
             false,
         )],
         demo,
     )?;
-    Bot::from_env()?.with_slash_commands(commands).start().await
+    let mut events = Events::new();
+    events.on_menu_action("ui-demo:overflow:confirm", async |ctx| -> Result<()> {
+        ctx.reply_ephemeral("確定を受信しました。").await
+    })?;
+    Bot::from_env()?
+        .with_events(events)
+        .with_slash_commands(commands)
+        .start()
+        .await
 }
 
 async fn demo(ctx: &mut SlashContext<'_>) -> Result<()> {
+    if ctx.string("feature") == Some("overflow") {
+        let menu = OverflowMenu::new(vec![
+            OverflowMenuGroup::new(vec![
+                MenuActionItem::new("ui-demo:overflow:confirm", "確定"),
+                MenuActionItem::link(
+                    "Discord の仕様",
+                    "https://docs.discord.com/developers/components/reference#overflow-menu",
+                ),
+            ])
+            .label("操作"),
+        ]);
+        return ctx
+            .reply_v2_ephemeral(
+                &ComponentsV2::new()
+                    .text("… メニューから確定を選んでください。")
+                    .overflow_menu(menu),
+            )
+            .await;
+    }
     if ctx.string("feature") == Some("collapsible") {
         let message = ComponentsV2::new().collapsible(vec![
             CollapsibleItem::new(

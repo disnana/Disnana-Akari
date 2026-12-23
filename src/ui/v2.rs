@@ -33,6 +33,9 @@ use super::{
     is_absolute_http_url, select_row,
 };
 
+mod overflow;
+pub use overflow::{MenuActionItem, OverflowMenu, OverflowMenuGroup, OverflowRowItem};
+
 const TOTAL_TEXT_LENGTH: usize = 4_000;
 
 /// ギャラリーやサムネイルに表示するメディアです。
@@ -110,6 +113,11 @@ pub struct ComponentsV2 {
 
 #[derive(Clone, Debug)]
 enum ModernComponent {
+    OverflowRow(Vec<OverflowRowItem>),
+    OverflowSection {
+        text: Vec<Component>,
+        menu: OverflowMenu,
+    },
     Collapsible(Vec<CollapsibleItem>),
     Thumbnail {
         section: Component,
@@ -125,6 +133,16 @@ enum ModernComponent {
 impl ModernComponent {
     fn wire(&self) -> Result<serde_json::Value> {
         match self {
+            Self::OverflowRow(items) => {
+                let children = items
+                    .iter()
+                    .map(OverflowRowItem::wire)
+                    .collect::<Result<Vec<_>>>()?;
+                Ok(serde_json::json!({"type":1,"components":children}))
+            }
+            Self::OverflowSection { text, menu } => {
+                Ok(serde_json::json!({"type":9,"components":text,"accessory":menu}))
+            }
             Self::Collapsible(items) => {
                 let items = items
                     .iter()
@@ -157,6 +175,30 @@ impl ModernComponent {
 
     fn check<'a>(&'a self, limits: &mut Limits<'a>, in_container: bool) -> Result<()> {
         match self {
+            Self::OverflowRow(items) => {
+                if !(1..=5).contains(&items.len()) {
+                    return Err(Error::InvalidUi(
+                        "行にはボタンとメニューを合計 1〜5 個指定してください。",
+                    ));
+                }
+                limits.add_count(1)?;
+                for item in items {
+                    item.check(limits)?;
+                }
+                Ok(())
+            }
+            Self::OverflowSection { text, menu } => {
+                if !(SECTION_COMPONENTS_MIN..=SECTION_COMPONENTS_MAX).contains(&text.len()) {
+                    return Err(Error::InvalidUi(
+                        "セクションにはテキスト表示を 1〜3 個指定してください。",
+                    ));
+                }
+                limits.add_count(1)?;
+                for child in text {
+                    limits.check(child)?;
+                }
+                menu.check(limits)
+            }
             Self::Collapsible(items) => {
                 if !(1..=10).contains(&items.len()) {
                     return Err(Error::InvalidUi(
@@ -187,6 +229,7 @@ impl ModernComponent {
 
     fn check_references(&self, check: &impl Fn(&str) -> Result<()>) -> Result<()> {
         match self {
+            Self::OverflowRow(_) | Self::OverflowSection { .. } => Ok(()),
             Self::Collapsible(items) => {
                 for item in items {
                     item.contents.check_references(check)?;
@@ -831,6 +874,10 @@ impl<'a> Limits<'a> {
             Component::Thumbnail(value) => value.id,
             _ => None, // メッセージ内に置けない型は配置の検証で弾きます。
         };
+        self.add_id(id)
+    }
+
+    fn add_id(&mut self, id: Option<i32>) -> Result<()> {
         if let Some(id) = id
             && id != 0
             && !self.ids.insert(id)
