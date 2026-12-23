@@ -134,7 +134,11 @@ impl ModernComponent {
             }
             Self::Thumbnail { section, size } => {
                 let mut value = serde_json::to_value(section).map_err(Error::handler)?;
-                value["accessory"]["size"] = serde_json::json!(*size as u8);
+                let accessory = value
+                    .get_mut("accessory")
+                    .and_then(serde_json::Value::as_object_mut)
+                    .ok_or(Error::InvalidUi("サムネイルのデータを読み込めません。"))?;
+                accessory.insert("size".into(), serde_json::json!(*size as u8));
                 Ok(value)
             }
             Self::Container {
@@ -142,15 +146,19 @@ impl ModernComponent {
                 spoiler,
                 contents,
             } => {
-                let mut value =
-                    serde_json::json!({"type":17,"components":contents.wire_components()?});
+                let mut value = serde_json::Map::new();
+                value.insert("type".into(), serde_json::json!(17));
+                value.insert(
+                    "components".into(),
+                    serde_json::json!(contents.wire_components()?),
+                );
                 if let Some(color) = color {
-                    value["accent_color"] = serde_json::json!(color);
+                    value.insert("accent_color".into(), serde_json::json!(color));
                 }
                 if let Some(spoiler) = spoiler {
-                    value["spoiler"] = serde_json::json!(spoiler);
+                    value.insert("spoiler".into(), serde_json::json!(spoiler));
                 }
-                Ok(value)
+                Ok(serde_json::Value::Object(value))
             }
         }
     }

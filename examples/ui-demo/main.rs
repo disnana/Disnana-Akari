@@ -1,3 +1,5 @@
+//! Discord の新しい UI を検証用サーバーで試すサンプルです。
+
 use std::env;
 
 use disnana_akari::{
