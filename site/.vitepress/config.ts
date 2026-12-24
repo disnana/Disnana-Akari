@@ -69,6 +69,7 @@ export default defineConfig({
           { text: '選択メニュー', link: '/guide/select-menus' },
           { text: '入力フォーム（モーダル）', link: '/guide/modals' },
           { text: 'Components V2', link: '/guide/components-v2' },
+          { text: 'UI デモ', link: '/guide/ui-demo' },
           { text: 'クールダウン', link: '/guide/cooldowns' },
           { text: 'Akari の動き方', link: '/guide/how-it-works' },
           { text: 'Twilight を直接使う', link: '/guide/twilight' },
