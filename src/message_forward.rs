@@ -1,4 +1,6 @@
-use twilight_http::{Client, Error as HttpError, response::DeserializeBodyError};
+use twilight_http::{
+    Client, Error as HttpError, request::TryIntoRequest, response::DeserializeBodyError,
+};
 use twilight_model::{
     channel::{
         Message,
@@ -9,6 +11,8 @@ use twilight_model::{
         marker::{ChannelMarker, MessageMarker},
     },
 };
+
+use crate::component_compat::MessageResponse;
 
 /// Discord の転送機能で、指定したメッセージを指定先のチャンネルに送ります。
 ///
@@ -27,11 +31,14 @@ pub async fn forward_message(
     source_message: Id<MessageMarker>,
     destination: Id<ChannelMarker>,
 ) -> Result<Message, ForwardMessageError> {
-    let forwarded = http
+    let request = http
         .create_message(destination)
         .forward(source_channel, source_message)
         .fail_if_not_exists(true)
         .allowed_mentions(Some(&AllowedMentions::default()))
+        .try_into_request()?;
+    let MessageResponse(forwarded) = http
+        .request::<MessageResponse>(request)
         .await?
         .model()
         .await?;

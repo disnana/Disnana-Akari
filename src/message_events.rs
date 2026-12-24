@@ -531,12 +531,12 @@ fn parse_message_event(
                 return None;
             };
             let mut wire: Dispatch<'_> = serde_json::from_str(event).ok()?;
-            let message = match wire.t {
-                "MESSAGE_CREATE" => &mut wire.d,
-                "INTERACTION_CREATE" => wire.d.get_mut("message")?,
+            let changed = match wire.t {
+                "MESSAGE_CREATE" => component_compat::normalize_message(&mut wire.d),
+                "INTERACTION_CREATE" => normalize_interaction_messages(&mut wire.d),
                 _ => return None,
             };
-            if !component_compat::normalize_message(message) {
+            if !changed {
                 return None;
             }
             let json = serde_json::to_string(&wire).ok()?;
@@ -544,6 +544,21 @@ fn parse_message_event(
         };
         retry().ok_or(error)
     })
+}
+
+fn normalize_interaction_messages(data: &mut serde_json::Value) -> bool {
+    let mut changed = data
+        .get_mut("message")
+        .is_some_and(component_compat::normalize_message);
+    if let Some(messages) = data
+        .pointer_mut("/data/resolved/messages")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        for message in messages.values_mut() {
+            changed |= component_compat::normalize_message(message);
+        }
+    }
+    changed
 }
 
 fn decode_interaction(json: String, types: EventTypeFlags) -> Option<Result<IncomingEvent>> {
@@ -636,6 +651,67 @@ mod tests {
             decode_text(INVALID_EDIT.to_owned(), EventTypeFlags::MESSAGE_UPDATE),
             Some(Err(Error::MessageUpdateDecode(_)))
         ));
+    }
+
+    #[test]
+    fn collapsible_message_command_target_survives_gateway_decoding() {
+        use serde_json::json;
+        use twilight_model::application::interaction::InteractionData;
+
+        let target = |id: &str, components| {
+            json!({
+                "id": id, "channel_id": "2", "type": 0,
+                "author": {"id": "9", "username": "member", "discriminator": "0"},
+                "content": "", "timestamp": "2026-01-01T00:00:00+00:00",
+                "attachments": [], "embeds": [], "mention_everyone": false,
+                "mention_roles": [], "mentions": [], "pinned": false, "tts": false,
+                "components": components
+            })
+        };
+        let payload = json!({
+            "op": 0, "s": 1, "t": "INTERACTION_CREATE",
+            "d": {
+                "id": "5", "application_id": "6", "type": 2, "version": 1, "token": "fixture",
+                "attachment_size_limit": 10485760, "authorizing_integration_owners": {},
+                "data": {"id": "7", "type": 3, "name": "Inspect", "target_id": "8",
+                    "resolved": {"messages": {
+                        "8": target("8", json!([{
+                            "type": 24, "items": [{
+                                "label": "Details",
+                                "components": [{"type": 10, "content": "Text"}]
+                            }]
+                        }])),
+                        "10": target("10", json!([{
+                            "type": 12, "items": [{"media": {"url": "https://example.com/a.png"}}]
+                        }]))
+                    }}
+                }
+            }
+        });
+        for capture_extras in [false, true] {
+            let Some(Ok(IncomingEvent::Standard(Event::InteractionCreate(event)))) =
+                super::decode_text(
+                    payload.to_string(),
+                    EventTypeFlags::INTERACTION_CREATE,
+                    capture_extras,
+                )
+            else {
+                panic!("expected a decoded message command");
+            };
+            let Some(InteractionData::ApplicationCommand(data)) = event.0.data else {
+                panic!("expected command data");
+            };
+            let messages = data.resolved.unwrap().messages;
+            assert_eq!(data.target_id, Some(Id::new(8)));
+            assert_eq!(
+                messages.get(&Id::new(8)).unwrap().components,
+                [Component::Unknown(24)]
+            );
+            assert!(matches!(
+                messages.get(&Id::new(10)).unwrap().components.as_slice(),
+                [Component::MediaGallery(_)]
+            ));
+        }
     }
 
     #[tokio::test]
