@@ -353,6 +353,24 @@ pub(crate) fn decode_text(
     )
 }
 
+#[derive(Deserialize)]
+struct Dispatch<T> {
+    d: T,
+}
+
+fn decode_message_update(json: &str) -> serde_json::Result<MessageUpdate> {
+    serde_json::from_str::<Dispatch<MessageUpdate>>(json)
+        .map(|payload| payload.d)
+        .or_else(|error| {
+            let mut message = serde_json::from_str::<Dispatch<serde_json::Value>>(json)?.d;
+            if component_compat::normalize_message(&mut message) {
+                serde_json::from_value(message)
+            } else {
+                Err(error)
+            }
+        })
+}
+
 pub(crate) fn decode_text_with_options(
     json: String,
     types: EventTypeFlags,
@@ -367,19 +385,11 @@ pub(crate) fn decode_text_with_options(
         && let Some(header) = GatewayEventDeserializer::from_json(&json)
         && header.op() == OpCode::Dispatch as u8
     {
-        #[derive(Deserialize)]
-        struct Dispatch<T> {
-            d: T,
-        }
-
         match header.event_type() {
             // Twilight 0.18 は、部分更新でも完全な Message を要求する。
             Some("MESSAGE_UPDATE") if types.contains(EventTypeFlags::MESSAGE_UPDATE) => {
                 return Some(
-                    serde_json::from_str::<Dispatch<&serde_json::value::RawValue>>(&json)
-                        .and_then(|payload| {
-                            component_compat::decode_message(payload.d.get().as_bytes())
-                        })
+                    decode_message_update(&json)
                         .map(IncomingEvent::MessageUpdate)
                         .map_err(Error::MessageUpdateDecode),
                 );
