@@ -40,16 +40,8 @@ async fn main() -> Result<()> {
         ctx.reply_ephemeral("確定を受信しました。").await
     })?;
     events.on_modal("ui-demo:color", async |ctx| -> Result<()> {
-        let format_color = |color: Option<RgbColor>| {
-            color.map_or_else(
-                || "未選択".to_owned(),
-                |color| format!("#{:06X}", color.value()),
-            )
-        };
-        let accent = format_color(ctx.color_picker("accent").flatten());
-        let optional = format_color(ctx.color_picker("optional").flatten());
-        ctx.reply_ephemeral(&format!("メイン: {accent} / 任意: {optional}"))
-            .await
+        let reply = color_reply(ctx.color_picker("accent"), ctx.color_picker("optional"));
+        ctx.reply_ephemeral(&reply).await
     })?;
     Bot::from_env()?
         .with_events(events)
@@ -112,4 +104,42 @@ async fn demo(ctx: &mut SlashContext<'_>) -> Result<()> {
             ThumbnailSize::LargeResponsive,
         );
     ctx.reply_v2_ephemeral(&message).await
+}
+
+fn color_reply(accent: Option<Option<RgbColor>>, optional: Option<Option<RgbColor>>) -> String {
+    let (Some(Some(accent)), Some(optional)) = (accent, optional) else {
+        return "色の入力欄を取得できませんでした。/ui-demo からフォームを開き直してください。"
+            .into();
+    };
+    let optional = optional.map_or_else(
+        || "未選択".to_owned(),
+        |color| format!("#{:06X}", color.value()),
+    );
+    format!("メイン #{:06X} / 任意 {optional}", accent.value())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_reply_distinguishes_black_an_empty_choice_and_missing_fields() {
+        let black = RgbColor::from_rgb(0, 0, 0);
+        let white = RgbColor::from_rgb(255, 255, 255);
+        assert_eq!(
+            color_reply(Some(Some(black)), Some(None)),
+            "メイン #000000 / 任意 未選択"
+        );
+        assert_eq!(
+            color_reply(Some(Some(black)), Some(Some(white))),
+            "メイン #000000 / 任意 #FFFFFF"
+        );
+        for (accent, optional) in [
+            (None, Some(None)),
+            (Some(None), Some(None)),
+            (Some(Some(black)), None),
+        ] {
+            assert!(color_reply(accent, optional).contains("開き直してください"));
+        }
+    }
 }
