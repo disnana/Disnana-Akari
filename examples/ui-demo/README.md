@@ -11,4 +11,4 @@
 | `/ui-demo feature:color` | メインの色を変更し、任意欄を空にして送信します。返信で RGB 値と「未選択」を確認します。 |
 | `/ui-demo feature:thumbnail` | 同じ画像の5サイズを比べます。狭い画面でレスポンシブ指定の縮小を確認します。 |
 
-コマンドが見つからないときは同期の表示と検証サーバーの ID を照合します。応答が失敗した場合は、端末の操作名、検証エラー、HTTP ステータスや Discord の数値コードを確認します。各機能の制約と Akari のコード例は [UI デモのガイド](../../site/content/guide/ui-demo.md) にあります。
+コマンドが見つからないときは同期の表示と検証サーバーの ID を照合します。応答が失敗した場合は、端末の操作名、検証エラー、HTTP ステータスや Discord の数値コードを確認します。各機能の制約と Akari のコード例は [UI デモのガイド](https://disnana.github.io/Disnana-Akari/guide/ui-demo.html) にあります。
