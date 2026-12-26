@@ -363,7 +363,7 @@ async fn modal_files_wait_for_completed_reply_before_private_followup() -> Resul
         data,
         dynamic_id: None,
         response: ComponentResponse::Pending,
-        radio: &[],
+        extra_fields: &[],
     };
     let files = test_uploads();
     let limits = AttachmentLimits::default();

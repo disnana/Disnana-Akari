@@ -25,18 +25,24 @@ use super::{
 use crate::{
     ResponseStateError, Result, SelectionError,
     slash::InitialResponder,
-    ui::{ComponentsV2, Modal, ModalField, RadioGroupOption, UiMessage},
+    ui::{ComponentsV2, Modal, ModalField, RadioGroupOption, RgbColor, UiMessage},
 };
 
 const RADIO_GROUP_TYPE: u8 = 21;
+const COLOR_PICKER_TYPE: u8 = 28;
 
-pub(crate) struct RadioSubmission {
+pub(crate) struct ModalExtraSubmission {
     custom_id: String,
-    value: Option<String>,
+    value: ExtraValue,
+}
+
+enum ExtraValue {
+    Radio(Option<String>),
+    Color(Option<RgbColor>),
 }
 
 // Twilight 0.18 の Unknown に失われる入力値だけを、同じ Gateway JSON から先に読む。
-pub(crate) fn capture_modal_radios(json: &str) -> Result<Vec<RadioSubmission>> {
+pub(crate) fn capture_modal_extras(json: &str) -> Result<Vec<ModalExtraSubmission>> {
     #[derive(Deserialize)]
     struct Dispatch<'a> {
         #[serde(borrow)]
@@ -98,7 +104,7 @@ pub(crate) fn capture_modal_radios(json: &str) -> Result<Vec<RadioSubmission>> {
         .collect::<Result<Vec<_>>>()?;
     let mut selections = Vec::new();
     for (raw, field) in &children {
-        if field.kind != RADIO_GROUP_TYPE {
+        if !matches!(field.kind, RADIO_GROUP_TYPE | COLOR_PICKER_TYPE) {
             continue;
         }
         let custom_id = field
@@ -117,14 +123,26 @@ pub(crate) fn capture_modal_radios(json: &str) -> Result<Vec<RadioSubmission>> {
             return Err(SelectionError::Duplicate.into());
         }
         let choice: Choice<'_> = serde_json::from_str(raw.get()).map_err(unreadable)?;
-        let value: Option<String> = serde_json::from_str(choice.value.get()).map_err(unreadable)?;
-        if value
-            .as_ref()
-            .is_some_and(|value| !(1..=100).contains(&value.chars().count()))
-        {
-            return Err(SelectionError::Unreadable.into());
-        }
-        selections.push(RadioSubmission {
+        let value = if field.kind == RADIO_GROUP_TYPE {
+            let value: Option<String> =
+                serde_json::from_str(choice.value.get()).map_err(unreadable)?;
+            if value
+                .as_ref()
+                .is_some_and(|value| !(1..=100).contains(&value.chars().count()))
+            {
+                return Err(SelectionError::Unreadable.into());
+            }
+            ExtraValue::Radio(value)
+        } else {
+            let value: Option<u32> =
+                serde_json::from_str(choice.value.get()).map_err(unreadable)?;
+            let color = match value {
+                Some(value) => Some(RgbColor::from_u32(value).ok_or(SelectionError::Unreadable)?),
+                None => None,
+            };
+            ExtraValue::Color(color)
+        };
+        selections.push(ModalExtraSubmission {
             custom_id: custom_id.to_owned(),
             value,
         });
@@ -259,10 +277,24 @@ impl<'a> ModalContext<'a> {
     ///
     /// 入力欄がなければ `None`、何も選択されていなければ `Some(None)` です。
     pub fn radio_group(&self, custom_id: &str) -> Option<Option<&'a str>> {
-        self.radio
+        self.extra_fields
             .iter()
             .find(|field| field.custom_id == custom_id)
-            .map(|field| field.value.as_deref())
+            .and_then(|field| match &field.value {
+                ExtraValue::Radio(value) => Some(value.as_deref()),
+                ExtraValue::Color(_) => None,
+            })
+    }
+
+    /// 指定した色選択欄の値です。欄がなければ `None`、未選択なら `Some(None)` です。
+    pub fn color_picker(&self, custom_id: &str) -> Option<Option<RgbColor>> {
+        self.extra_fields
+            .iter()
+            .find(|field| field.custom_id == custom_id)
+            .and_then(|field| match &field.value {
+                ExtraValue::Color(value) => Some(*value),
+                ExtraValue::Radio(_) => None,
+            })
     }
 
     submitted_values!(
@@ -344,7 +376,7 @@ fn custom_modal_request(
 ) -> Result<Option<Request>> {
     if !modal.components.iter().any(|field| {
         match field {
-            ModalField::Radio(_) => true,
+            ModalField::Radio(_) | ModalField::Color(_) => true,
             ModalField::Standard(component) =>
                 matches!(component, Component::Label(label) if matches!(*label.component, Component::SelectMenu(_))),
         }
@@ -417,6 +449,19 @@ impl<'a> From<&'a ModalField> for ModalComponent<'a> {
                     }),
                 };
             }
+            ModalField::Color(color) => {
+                return Self::Label {
+                    kind: ComponentType::Label,
+                    label: &color.label,
+                    description: color.description.as_deref(),
+                    component: CustomField::Color(ModalColor {
+                        kind: COLOR_PICKER_TYPE,
+                        custom_id: &color.custom_id,
+                        required: color.required,
+                        default: color.default_color,
+                    }),
+                };
+            }
             ModalField::Standard(component) => component,
         };
         if let Component::Label(label) = component
@@ -448,6 +493,17 @@ impl<'a> From<&'a ModalField> for ModalComponent<'a> {
 enum CustomField<'a> {
     Select(ModalSelect<'a>),
     Radio(ModalRadio<'a>),
+    Color(ModalColor<'a>),
+}
+
+#[derive(Serialize)]
+struct ModalColor<'a> {
+    #[serde(rename = "type")]
+    kind: u8,
+    custom_id: &'a str,
+    required: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default: Option<RgbColor>,
 }
 
 #[derive(Serialize)]
@@ -485,10 +541,57 @@ struct ModalSelect<'a> {
 mod tests {
     use super::*;
     use crate::ui::{
-        ChannelSelect, MentionableSelect, RadioGroup, RadioGroupOption, RoleSelect, SelectOption,
-        StringSelect, TextInput, UserSelect,
+        ChannelSelect, ColorPicker, MentionableSelect, RadioGroup, RadioGroupOption, RoleSelect,
+        SelectOption, StringSelect, TextInput, UserSelect,
     };
     use twilight_http::request::Method;
+
+    #[test]
+    fn serializes_color_picker_label_and_rgb_default() -> Result<()> {
+        let modal = Modal::new("survey", "アンケート").color_picker(
+            ColorPicker::new("accent", "色")
+                .required(false)
+                .default_color(RgbColor::from_rgb(18, 52, 86)),
+        );
+        let request = custom_modal_request(&modal, Id::new(1), "token")?.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+        assert_eq!(
+            body.pointer("/data/components/0"),
+            Some(&serde_json::json!({
+                "type": 18, "label": "色",
+                "component": {"type": 28, "custom_id": "accent", "required": false, "default": 1193046}
+            }))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reads_black_and_unselected_colors_and_rejects_values_outside_rgb() -> Result<()> {
+        let submission = |value: serde_json::Value| {
+            serde_json::json!({
+                "d": {"type": 5, "data": {"components": [
+                    {"type": 18, "component": {"type": 28, "custom_id": "accent", "value": value}}
+                ]}}
+            })
+            .to_string()
+        };
+        for value in [0, 0x00FF_FFFF] {
+            let fields = capture_modal_extras(&submission(serde_json::json!(value)))?;
+            assert!(
+                matches!(&fields[..], [field] if matches!(field.value, ExtraValue::Color(Some(color)) if color.value() == value))
+            );
+        }
+        let fields = capture_modal_extras(&submission(serde_json::Value::Null))?;
+        assert!(matches!(&fields[..], [field] if matches!(field.value, ExtraValue::Color(None))));
+        for invalid in [
+            serde_json::json!(-1),
+            serde_json::json!(0x0100_0000),
+            serde_json::json!("blue"),
+        ] {
+            assert!(capture_modal_extras(&submission(invalid)).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn serializes_radio_group_modal_as_a_mixed_token_only_callback() {

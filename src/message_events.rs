@@ -33,7 +33,7 @@ use twilight_model::{
 
 use crate::{
     Error, ReactionRemoveEmoji, Result, component_compat,
-    interactions::{RadioSubmission, capture_modal_radios},
+    interactions::{ModalExtraSubmission, capture_modal_extras},
 };
 
 const CUSTOM_DISPATCHES: EventTypeFlags =
@@ -219,14 +219,14 @@ pub(crate) enum IncomingEvent {
     Standard(Event),
     MessageUpdate(MessageUpdate),
     ReactionRemoveEmoji(ReactionRemoveEmoji),
-    ModalWithRadio(Box<InteractionCreate>, Vec<RadioSubmission>),
+    ModalWithExtras(Box<InteractionCreate>, Vec<ModalExtraSubmission>),
     MemberUpdate(Box<MemberUpdate>, Option<MemberUpdateFields>),
     VoiceNotification(crate::events::VoiceNotification),
 }
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct GatewayDecodeOptions {
-    pub(crate) capture_modal_radios: bool,
+    pub(crate) capture_modal_extras: bool,
     pub(crate) capture_member_fields: bool,
     pub(crate) voice_notifications: crate::events::VoiceNotificationTypes,
 }
@@ -341,13 +341,13 @@ pub(crate) fn lost_gateway_event(error: &Error, relevant: EventTypeFlags) -> boo
 pub(crate) fn decode_text(
     json: String,
     types: EventTypeFlags,
-    capture_radios: bool,
+    capture_extras: bool,
 ) -> Option<Result<IncomingEvent>> {
     decode_text_with_options(
         json,
         types,
         GatewayDecodeOptions {
-            capture_modal_radios: capture_radios,
+            capture_modal_extras: capture_extras,
             ..GatewayDecodeOptions::default()
         },
     )
@@ -379,7 +379,7 @@ pub(crate) fn decode_text_with_options(
     let capture_members =
         options.capture_member_fields && types.contains(EventTypeFlags::MEMBER_UPDATE);
     if (types.intersects(CUSTOM_DISPATCHES)
-        || options.capture_modal_radios
+        || options.capture_modal_extras
         || capture_members
         || !options.voice_notifications.is_empty())
         && let Some(header) = GatewayEventDeserializer::from_json(&json)
@@ -405,7 +405,7 @@ pub(crate) fn decode_text_with_options(
                 );
             }
             Some("INTERACTION_CREATE")
-                if options.capture_modal_radios
+                if options.capture_modal_extras
                     && types.contains(EventTypeFlags::INTERACTION_CREATE) =>
             {
                 return decode_interaction(json, types);
@@ -572,18 +572,18 @@ fn normalize_interaction_messages(data: &mut serde_json::Value) -> bool {
 }
 
 fn decode_interaction(json: String, types: EventTypeFlags) -> Option<Result<IncomingEvent>> {
-    let radios = capture_modal_radios(&json);
+    let extras = capture_modal_extras(&json);
     let event = parse_message_event(json, types).transpose()?;
     Some(event.map_err(Error::from).and_then(|event| {
         let event = match event.into() {
             Event::InteractionCreate(interaction)
                 if interaction.0.kind == InteractionType::ModalSubmit =>
             {
-                let radios = radios?;
-                if radios.is_empty() {
+                let extras = extras?;
+                if extras.is_empty() {
                     Event::InteractionCreate(interaction)
                 } else {
-                    return Ok(IncomingEvent::ModalWithRadio(interaction, radios));
+                    return Ok(IncomingEvent::ModalWithExtras(interaction, extras));
                 }
             }
             event => event,

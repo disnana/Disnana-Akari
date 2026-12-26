@@ -140,7 +140,7 @@ async fn interaction_contexts_borrow_entitlements_from_the_received_payload() {
         },
         dynamic_id: None,
         response: ComponentResponse::Pending,
-        radio: &[],
+        extra_fields: &[],
     };
     let autocomplete = crate::AutocompleteContext {
         initial,
@@ -1046,7 +1046,7 @@ async fn dispatches_radio_group_values_from_the_gateway_without_replacing_other_
         decode_text(payload.clone(), flags, false),
         Some(Ok(IncomingEvent::Standard(Event::InteractionCreate(_))))
     ));
-    let Some(Ok(IncomingEvent::ModalWithRadio(event, radios))) = decode_text(payload, flags, true)
+    let Some(Ok(IncomingEvent::ModalWithExtras(event, radios))) = decode_text(payload, flags, true)
     else {
         panic!("expected the typed Gateway interaction with radio values");
     };

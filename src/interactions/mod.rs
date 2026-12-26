@@ -30,7 +30,7 @@ mod original;
 mod original_tests;
 mod owner;
 mod routes;
-pub(crate) use modal::{RadioSubmission, capture_modal_radios};
+pub(crate) use modal::{ModalExtraSubmission, capture_modal_extras};
 use routes::Routes;
 
 use crate::{
@@ -187,7 +187,7 @@ impl InteractionHandlers {
         interaction: &Interaction,
         timing: Timing,
         hooks: &Hooks,
-        radio: &[RadioSubmission],
+        extra_fields: &[ModalExtraSubmission],
     ) {
         let initial = InitialResponder {
             http,
@@ -274,7 +274,7 @@ impl InteractionHandlers {
                     data,
                     dynamic_id,
                     response: ComponentResponse::Pending,
-                    radio,
+                    extra_fields,
                 };
                 let result = handler.call(&mut ctx).await;
                 finish_modal(&mut ctx, result, hooks).await;
@@ -966,7 +966,7 @@ pub struct ModalContext<'a> {
     data: &'a ModalInteractionData,
     dynamic_id: Option<DynamicIdRef<'a>>,
     response: ComponentResponse,
-    radio: &'a [RadioSubmission],
+    extra_fields: &'a [ModalExtraSubmission],
 }
 
 impl std::fmt::Debug for ModalContext<'_> {
