@@ -74,6 +74,76 @@ async fn multipart(listener: &TcpListener, method: &str, path: &str) -> Result<V
 }
 
 #[tokio::test]
+async fn slash_reply_sends_all_thumbnail_sizes_and_keeps_the_implicit_default() -> Result<()> {
+    use crate::ui::{Media, ThumbnailSize};
+
+    let (listener, http) = local_http().await?;
+    let mut interaction = command_interaction(None, None, 5);
+    interaction.token = "token".into();
+    let Some(InteractionData::ApplicationCommand(data)) = &interaction.data else {
+        return Err(Error::msg("コマンドの試験データがありません"));
+    };
+    let hooks = Hooks::default();
+    let (_, timing) = Pending::new((), None).begin();
+    let mut state = ResponseState::Pending;
+    let mut ctx = SlashContext {
+        initial: InitialResponder {
+            http: &http,
+            interaction: &interaction,
+            timing,
+            info: &hooks.info,
+            permissions: &hooks.permissions,
+        },
+        data,
+        response_state: &mut state,
+    };
+    let image = || Media::new("https://example.com/image.png");
+    let mut message = ComponentsV2::new().section_with_thumbnail(["既定"], image());
+    for size in [
+        ThumbnailSize::LargeResponsive,
+        ThumbnailSize::Large,
+        ThumbnailSize::MediumResponsive,
+        ThumbnailSize::Medium,
+        ThumbnailSize::Small,
+    ] {
+        message = message.section_with_sized_thumbnail(["サイズ"], image(), size);
+    }
+    let request = async {
+        let body = exchange_response(
+            &listener,
+            "POST",
+            Some("/interactions/1/token/callback"),
+            None,
+        )
+        .await
+        .map_err(Error::handler)?;
+        let payload: Value = serde_json::from_str(&body).map_err(Error::handler)?;
+        assert_eq!(payload["type"], 4);
+        assert_eq!(payload["data"]["flags"], 32_832);
+        let sections = payload["data"]["components"].as_array().unwrap();
+        let sizes: Vec<_> = sections
+            .iter()
+            .map(|section| {
+                let accessory = &section["accessory"];
+                assert_eq!(section["type"], 9);
+                assert_eq!(accessory["type"], 11);
+                assert_eq!(accessory["media"]["url"], "https://example.com/image.png");
+                accessory.get("size").and_then(Value::as_u64)
+            })
+            .collect();
+        assert_eq!(sizes, [None, Some(0), Some(1), Some(2), Some(3), Some(4)]);
+        Ok::<_, Error>(())
+    };
+    let (client, server) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(ctx.reply_v2_ephemeral(&message), request)
+    })
+    .await
+    .map_err(Error::handler)?;
+    client?;
+    server
+}
+
+#[tokio::test]
 async fn channel_and_private_initial_v2_reply_upload_files() -> Result<()> {
     let (listener, http) = local_http().await?;
     let message = test_command_message("!file")?;

@@ -26,9 +26,11 @@ use crate::{
 
 use super::lost_gateway_session;
 
+mod collapsible;
 mod color_picker;
 mod confirmations;
 mod member_queries;
+mod overflow_menu;
 mod pagers;
 mod performance;
 mod permissions_on_reconnect;

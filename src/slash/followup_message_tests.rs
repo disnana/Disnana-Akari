@@ -396,3 +396,74 @@ async fn tracked_followup_errors_do_not_include_webhook_credentials_or_response_
     .map_err(Error::handler)?;
     server.map_err(Error::handler)
 }
+
+#[tokio::test]
+async fn tracked_collapsible_followup_decodes_the_discord_message() -> Result<()> {
+    use crate::ui::CollapsibleItem;
+
+    let (listener, http) = local_http().await?;
+    let interaction = application_interaction();
+    let Some(InteractionData::ApplicationCommand(data)) = &interaction.data else {
+        return Err(Error::msg("コマンドの試験データがありません"));
+    };
+    let hooks = Hooks::default();
+    let mut state = ResponseState::RepliedV2;
+    let ctx = SlashContext {
+        initial: initial(&http, &interaction, &hooks),
+        data,
+        response_state: &mut state,
+    };
+    let message = ComponentsV2::new().container(
+        0,
+        ComponentsV2::new().collapsible(vec![
+            CollapsibleItem::new("状態", ComponentsV2::new().text("詳細"))
+                .description("説明")
+                .expanded(true),
+        ]),
+    );
+    let components = json!([{
+        "type": 17, "accent_color": 0, "components": [{
+            "type": 24, "items": [{
+                "label": "状態", "description": "説明", "expanded": true,
+                "components": [{"type": 10, "content": "詳細"}]
+            }]
+        }]
+    }]);
+    let flags = MessageFlags::IS_COMPONENTS_V2 | MessageFlags::EPHEMERAL;
+    let serve = async {
+        let mut response =
+            serde_json::to_value(self::message("", flags)?).map_err(Error::handler)?;
+        response["components"] = components.clone();
+        let response = response.to_string();
+        exchange_response(
+            &listener,
+            "GET",
+            Some("/webhooks/10/private-followup-fixture/messages/@original"),
+            Some(&response),
+        )
+        .await
+        .map_err(Error::handler)?;
+        let body = exchange_response(&listener, "POST", Some(FOLLOWUP), Some(&response))
+            .await
+            .map_err(Error::handler)?;
+        let payload: Value = serde_json::from_str(&body).map_err(Error::handler)?;
+        assert_eq!(payload["flags"], 32_832);
+        assert_eq!(payload["components"], components);
+        Ok::<_, Error>(())
+    };
+    let send = async {
+        assert_eq!(ctx.original_response().await?.id, Id::new(19));
+        ctx.followups()?.send_v2(&message, true).await
+    };
+    let (sent, server) = timeout(Duration::from_secs(5), async { tokio::join!(send, serve) })
+        .await
+        .map_err(Error::handler)?;
+    server?;
+    let sent = sent?;
+    assert_eq!(sent.id(), Id::new(19));
+    let [Component::Container(container)] = sent.message().components.as_slice() else {
+        return Err(Error::msg("折りたたみを含むコンテナーがありません"));
+    };
+    assert_eq!(container.components, [Component::Unknown(24)]);
+    Ok(())
+}

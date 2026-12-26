@@ -90,7 +90,7 @@ impl InteractionHandlers {
         handler: impl AsyncFn(&mut ButtonContext<'_>) -> Result<()> + Send + Sync + 'static,
     ) -> Result<()> {
         self.menu_actions
-            .register_exact(HandlerKind::Button, custom_id, Box::new(handler))
+            .register_exact(HandlerKind::MenuAction, custom_id, Box::new(handler))
     }
 
     pub(crate) fn register_select(
