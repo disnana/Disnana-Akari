@@ -7,7 +7,10 @@ pub use dynamic_id::{DynamicId, DynamicIdRef};
 pub(crate) use dynamic_id::{
     invalid_namespace as invalid_dynamic_namespace, valid_namespace as valid_dynamic_namespace,
 };
-pub use v2::{CollapsibleItem, ComponentsV2, FileDisplay, Media, ThumbnailSize};
+pub use v2::{
+    CollapsibleItem, ComponentsV2, FileDisplay, Media, MenuActionItem, OverflowMenu,
+    OverflowMenuGroup, OverflowRowItem, ThumbnailSize,
+};
 
 use std::collections::HashSet;
 

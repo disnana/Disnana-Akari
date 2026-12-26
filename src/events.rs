@@ -220,6 +220,29 @@ impl Events {
         )
     }
 
+    /// Overflow Menu の操作項目が選ばれたときのハンドラーを登録します。
+    ///
+    /// `ButtonContext` で選んだ項目の `custom_id` と操作者を参照し、応答できます。
+    ///
+    /// # エラー
+    /// ID が無効、または同じ操作項目 ID を登録済みの場合に失敗します。
+    pub fn on_menu_action<E>(
+        &mut self,
+        custom_id: &str,
+        handler: impl AsyncFn(&mut ButtonContext<'_>) -> std::result::Result<(), E>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()>
+    where
+        E: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        self.interaction_handlers.register_menu_action(
+            custom_id,
+            adapt_handler!(handler, ctx: &mut ButtonContext<'_>),
+        )
+    }
+
     /// 指定した ID の文字列 Select Menu が選択されたときに呼ぶ関数を登録します。
     ///
     /// # エラー

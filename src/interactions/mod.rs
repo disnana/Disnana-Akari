@@ -46,6 +46,7 @@ use crate::{
 #[derive(Default)]
 pub(crate) struct InteractionHandlers {
     buttons: Routes<dyn ButtonHandler>,
+    menu_actions: Routes<dyn ButtonHandler>,
     selects: Routes<dyn SelectHandler>,
     user_selects: Routes<dyn EntitySelectHandler<UserMarker>>,
     role_selects: Routes<dyn EntitySelectHandler<RoleMarker>>,
@@ -58,6 +59,7 @@ impl std::fmt::Debug for InteractionHandlers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("InteractionHandlers")
             .field("buttons", &self.buttons.len())
+            .field("menu_actions", &self.menu_actions.len())
             .field("selects", &self.selects.len())
             .field("user_selects", &self.user_selects.len())
             .field("role_selects", &self.role_selects.len())
@@ -80,6 +82,15 @@ impl InteractionHandlers {
     ) -> Result<()> {
         self.buttons
             .register_exact(HandlerKind::Button, custom_id, Box::new(handler))
+    }
+
+    pub(crate) fn register_menu_action(
+        &mut self,
+        custom_id: &str,
+        handler: impl AsyncFn(&mut ButtonContext<'_>) -> Result<()> + Send + Sync + 'static,
+    ) -> Result<()> {
+        self.menu_actions
+            .register_exact(HandlerKind::MenuAction, custom_id, Box::new(handler))
     }
 
     pub(crate) fn register_select(
@@ -144,6 +155,7 @@ impl InteractionHandlers {
 
     pub(crate) fn has_handlers(&self) -> bool {
         !(self.buttons.is_empty()
+            && self.menu_actions.is_empty()
             && self.selects.is_empty()
             && self.user_selects.is_empty()
             && self.role_selects.is_empty()
@@ -154,7 +166,7 @@ impl InteractionHandlers {
 
     pub(crate) fn accepts(&self, interaction: &Interaction) -> bool {
         match ui_input(interaction) {
-            Some(UiInput::Button(id)) => self.buttons.resolve(id).is_some(),
+            Some(UiInput::Button(id, menu)) => self.click_routes(menu).resolve(id).is_some(),
             Some(UiInput::Select(data)) => self.selects.resolve(&data.custom_id).is_some(),
             Some(UiInput::UserSelect(data)) => self.user_selects.resolve(&data.custom_id).is_some(),
             Some(UiInput::RoleSelect(data)) => self.role_selects.resolve(&data.custom_id).is_some(),
@@ -185,8 +197,8 @@ impl InteractionHandlers {
             permissions: &hooks.permissions,
         };
         match ui_input(interaction) {
-            Some(UiInput::Button(id)) => {
-                let Some((handler, dynamic_id)) = self.buttons.resolve(id) else {
+            Some(UiInput::Button(id, menu)) => {
+                let Some((handler, dynamic_id)) = self.click_routes(menu).resolve(id) else {
                     return;
                 };
                 let mut ctx = ButtonContext::new(initial, id, dynamic_id);
@@ -268,6 +280,14 @@ impl InteractionHandlers {
                 finish_modal(&mut ctx, result, hooks).await;
             }
             None => {}
+        }
+    }
+
+    fn click_routes(&self, menu: bool) -> &Routes<dyn ButtonHandler> {
+        if menu {
+            &self.menu_actions
+        } else {
+            &self.buttons
         }
     }
 }
@@ -461,7 +481,7 @@ async fn finish_component(
 }
 
 enum UiInput<'a> {
-    Button(&'a str),
+    Button(&'a str, bool),
     Select(&'a MessageComponentInteractionData),
     UserSelect(&'a MessageComponentInteractionData),
     RoleSelect(&'a MessageComponentInteractionData),
@@ -474,7 +494,8 @@ fn ui_input(interaction: &Interaction) -> Option<UiInput<'_>> {
     match (interaction.kind, interaction.data.as_ref()) {
         (InteractionType::MessageComponent, Some(InteractionData::MessageComponent(data))) => {
             match data.component_type {
-                ComponentType::Button => Some(UiInput::Button(&data.custom_id)),
+                ComponentType::Button => Some(UiInput::Button(&data.custom_id, false)),
+                ComponentType::Unknown(26) => Some(UiInput::Button(&data.custom_id, true)),
                 ComponentType::TextSelectMenu => Some(UiInput::Select(data)),
                 ComponentType::UserSelectMenu => Some(UiInput::UserSelect(data)),
                 ComponentType::RoleSelectMenu => Some(UiInput::RoleSelect(data)),

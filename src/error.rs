@@ -270,6 +270,8 @@ pub enum HandlerKind {
     UserCommand,
     /// メッセージのコンテキストメニューコマンドです。
     MessageCommand,
+    /// Overflow Menu の操作項目です。
+    MenuAction,
 }
 
 impl HandlerKind {
@@ -281,6 +283,7 @@ impl HandlerKind {
             Self::UserCommand => "ユーザーコマンド",
             Self::MessageCommand => "メッセージコマンド",
             Self::Button => "ボタン",
+            Self::MenuAction => "メニュー操作項目",
             Self::Select => "セレクト",
             Self::UserSelect => "ユーザーセレクト",
             Self::RoleSelect => "ロールセレクト",
@@ -670,7 +673,28 @@ fn describe_gateway_close(code: u16) -> String {
 mod tests {
     use std::{error::Error as _, io};
 
-    use super::{CheckFailure, Error, handler_error};
+    use super::{CheckFailure, Error, HandlerKind, handler_error};
+
+    #[test]
+    fn handler_kind_preserves_040_discriminants() {
+        let existing_kinds = [
+            HandlerKind::TextCommand,
+            HandlerKind::SlashCommand,
+            HandlerKind::Button,
+            HandlerKind::Select,
+            HandlerKind::UserSelect,
+            HandlerKind::RoleSelect,
+            HandlerKind::ChannelSelect,
+            HandlerKind::MentionableSelect,
+            HandlerKind::Modal,
+            HandlerKind::Autocomplete,
+            HandlerKind::UserCommand,
+            HandlerKind::MessageCommand,
+        ];
+        for (value, kind) in existing_kinds.into_iter().enumerate() {
+            assert_eq!(kind as usize, value, "{kind:?}");
+        }
+    }
 
     #[test]
     fn boxed_handler_error_keeps_the_original_error() {

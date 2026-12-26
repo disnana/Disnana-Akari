@@ -29,6 +29,21 @@ async fn click(_: &mut ButtonContext<'_>) -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn menu_actions_are_routed_by_type_and_custom_id() -> Result<()> {
+    let mut routes = InteractionHandlers::default();
+    routes.register_menu_action("chosen", click)?;
+    let event = |kind| {
+        interaction(
+            InteractionType::MessageComponent,
+            component_payload(kind, "chosen"),
+        )
+    };
+    assert!(routes.accepts(&event(ComponentType::Unknown(26))));
+    assert!(!routes.accepts(&event(ComponentType::Button)));
+    Ok(())
+}
+
 async fn select(_: &mut SelectContext<'_>) -> Result<()> {
     Ok(())
 }
