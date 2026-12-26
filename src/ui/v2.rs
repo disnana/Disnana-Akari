@@ -105,18 +105,106 @@ pub struct ComponentsV2 {
     pub(crate) components: Vec<Component>,
     pub(crate) attachments: Vec<Attachment>,
     attachment_limits: AttachmentLimits,
+    modern: Vec<(usize, ModernComponent)>,
+}
+
+#[derive(Clone, Debug)]
+enum ModernComponent {
+    Container {
+        color: Option<u32>,
+        spoiler: Option<bool>,
+        contents: ComponentsV2,
+    },
+}
+
+impl ModernComponent {
+    fn wire(&self) -> Result<serde_json::Value> {
+        match self {
+            Self::Container {
+                color,
+                spoiler,
+                contents,
+            } => {
+                let mut value = serde_json::Map::new();
+                value.insert("type".into(), serde_json::json!(17));
+                value.insert(
+                    "components".into(),
+                    serde_json::json!(contents.wire_components()?),
+                );
+                if let Some(color) = color {
+                    value.insert("accent_color".into(), serde_json::json!(color));
+                }
+                if let Some(spoiler) = spoiler {
+                    value.insert("spoiler".into(), serde_json::json!(spoiler));
+                }
+                Ok(serde_json::Value::Object(value))
+            }
+        }
+    }
+
+    fn check<'a>(&'a self, limits: &mut Limits<'a>, in_container: bool) -> Result<()> {
+        match self {
+            Self::Container {
+                color, contents, ..
+            } => {
+                if in_container
+                    || contents.components.is_empty()
+                    || color.is_some_and(|value| value > COLOR_MAXIMUM)
+                {
+                    return Err(Error::InvalidUi("Components V2 のコンテナーが無効です。"));
+                }
+                limits.add_count(1)?;
+                limits.check_message(contents, true)
+            }
+        }
+    }
+
+    fn check_references(&self, check: &impl Fn(&str) -> Result<()>) -> Result<()> {
+        match self {
+            Self::Container { contents, .. } => contents.check_references(check),
+        }
+    }
 }
 
 impl std::fmt::Debug for ComponentsV2 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ComponentsV2")
             .field("components", &self.components)
+            .field("modern", &self.modern)
             .field("attachment_count", &self.attachments.len())
             .finish()
     }
 }
 
 impl ComponentsV2 {
+    pub(crate) fn has_modern_components(&self) -> bool {
+        !self.modern.is_empty()
+    }
+
+    pub(crate) fn wire_components(&self) -> Result<Vec<serde_json::Value>> {
+        let mut modern = self.modern.iter().peekable();
+        self.components
+            .iter()
+            .enumerate()
+            .map(|(index, component)| {
+                if modern
+                    .peek()
+                    .is_some_and(|(position, _)| *position == index)
+                    && let Some((_, node)) = modern.next()
+                {
+                    return node.wire();
+                }
+                serde_json::to_value(component).map_err(Error::handler)
+            })
+            .collect()
+    }
+
+    fn push_modern(mut self, component: ModernComponent) -> Self {
+        self.modern.push((self.components.len(), component));
+        self.components.push(Component::Unknown(u8::MAX));
+        self
+    }
+
     pub(crate) fn has_premium_button(&self) -> bool {
         self.components.iter().any(contains_premium_button)
     }
@@ -271,10 +359,17 @@ impl ComponentsV2 {
         mut self,
         accent_color: Option<u32>,
         spoiler: Option<bool>,
-        contents: Self,
+        mut contents: Self,
     ) -> Self {
         self.attachment_limits = self.attachment_limits.restrict(contents.attachment_limits);
-        self.attachments.extend(contents.attachments);
+        self.attachments.append(&mut contents.attachments);
+        if contents.has_modern_components() {
+            return self.push_modern(ModernComponent::Container {
+                color: accent_color,
+                spoiler,
+                contents,
+            });
+        }
         self.component(Component::Container(Container {
             accent_color: accent_color.map(Some),
             components: contents.components,
@@ -313,9 +408,7 @@ impl ComponentsV2 {
             ));
         }
         let mut limits = Limits::default();
-        for component in &self.components {
-            limits.check(component)?;
-        }
+        limits.check_message(self, false)?;
         self.validate_attachments()
     }
 
@@ -350,14 +443,21 @@ impl ComponentsV2 {
             }
             Ok(())
         };
-        for component in &self.components {
-            check_component_file_references(component, &check)?;
-        }
-        Ok(())
+        self.check_references(&check)
     }
 
     pub(crate) fn validate_attachment_sizes(&self, limit: u64) -> Result<()> {
         crate::validation::attachment_sizes(&self.attachments, limit)
+    }
+
+    fn check_references(&self, check: &impl Fn(&str) -> Result<()>) -> Result<()> {
+        for component in &self.components {
+            check_component_file_references(component, check)?;
+        }
+        for (_, modern) in &self.modern {
+            modern.check_references(check)?;
+        }
+        Ok(())
     }
 }
 
@@ -414,6 +514,26 @@ struct Limits<'a> {
 }
 
 impl<'a> Limits<'a> {
+    fn check_message(&mut self, message: &'a ComponentsV2, in_container: bool) -> Result<()> {
+        let mut modern = message.modern.iter().peekable();
+        for (index, component) in message.components.iter().enumerate() {
+            if modern
+                .peek()
+                .is_some_and(|(position, _)| *position == index)
+                && let Some((_, node)) = modern.next()
+            {
+                node.check(self, in_container)?;
+            } else {
+                if in_container && matches!(component, Component::Container(_)) {
+                    return Err(Error::InvalidUi(
+                        "コンテナーの中にコンテナーは配置できません。",
+                    ));
+                }
+                self.check(component)?;
+            }
+        }
+        Ok(())
+    }
     fn check(&mut self, component: &'a Component) -> Result<()> {
         self.add_count(1)?;
         self.check_id(component)?;

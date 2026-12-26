@@ -158,6 +158,23 @@ impl<'a> Followups<'a> {
         message.validate_attachment_sizes(self.interaction.attachment_size_limit)?;
         message.validate_attachment_references(&[])?;
         let flags = MessageFlags::IS_COMPONENTS_V2 | visibility(ephemeral);
+        if message.has_modern_components() {
+            let request = super::modern_v2_request(
+                &Route::ExecuteWebhook {
+                    thread_id: None,
+                    token: &self.interaction.token,
+                    wait: Some(true),
+                    with_components: Some(true),
+                    webhook_id: self.interaction.application_id.get(),
+                },
+                message,
+                Some(flags),
+                &[],
+                None,
+                None,
+            )?;
+            return self.track(self.http.request(request).await).await;
+        }
         if message.has_premium_button() {
             return self
                 .send_premium(None, &[], &message.components, flags, &message.attachments)
@@ -365,6 +382,23 @@ impl FollowupMessage<'_> {
                 &self.message.attachments
             };
             message.validate_attachment_references(retained)?;
+            if message.has_modern_components() {
+                let request = super::modern_v2_request(
+                    &Route::UpdateWebhookMessage {
+                        webhook_id: self.handle.interaction.application_id.get(),
+                        message_id: id.get(),
+                        token,
+                        thread_id: None,
+                    },
+                    message,
+                    None,
+                    retained,
+                    None,
+                    None,
+                )?;
+                let edited = decode_message(self.handle.http.request(request).await).await?;
+                return self.accept_edit(edited);
+            }
             let mentions = AllowedMentions::default();
             let mut request = client
                 .update_followup(token, id)
