@@ -1,7 +1,9 @@
+use twilight_http::request::TryIntoRequest;
 use twilight_model::channel::Message;
 
 use crate::{
     ResponseStateError, Result,
+    component_compat::MessageResponse,
     ui::{ComponentsV2, UiMessage},
 };
 
@@ -156,12 +158,17 @@ impl InitialResponder<'_> {
     // 呼び出し元は、このトークンで取得できる応答があることを先に確認します。
     pub(crate) async fn fetch_original_response(self) -> Result<Message> {
         let interaction = self.interaction;
-        Ok(self
+        let request = self
             .http
             .interaction(interaction.application_id)
             .response(&interaction.token)
+            .try_into_request()?;
+        let MessageResponse(message) = self
+            .http
+            .request::<MessageResponse>(request)
             .await?
             .model()
-            .await?)
+            .await?;
+        Ok(message)
     }
 }

@@ -10,6 +10,7 @@ mod cache_measurement;
 mod channel_ui;
 mod command_check;
 mod commands;
+mod component_compat;
 mod concurrency;
 mod confirmation;
 mod confirmation_runtime;

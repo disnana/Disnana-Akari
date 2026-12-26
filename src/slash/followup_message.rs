@@ -462,10 +462,13 @@ fn visibility(ephemeral: bool) -> MessageFlags {
 async fn decode_message(
     response: std::result::Result<Response<Message>, HttpError>,
 ) -> Result<Message> {
-    response
+    let unreadable = |_| Error::handler(FollowupFailure::UnreadableMessage);
+    let body = response
         .map_err(safe_http_error)?
-        .model()
+        .bytes()
         .await
+        .map_err(unreadable)?;
+    crate::component_compat::decode_message(&body)
         .map_err(|_| Error::handler(FollowupFailure::UnreadableMessage))
 }
 
