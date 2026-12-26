@@ -81,6 +81,11 @@ async fn demo(ctx: &mut SlashContext<'_>) -> Result<()> {
             ["大（レスポンシブ）"],
             image(),
             ThumbnailSize::LargeResponsive,
+        )
+        .section_with_sized_thumbnail(
+            ["中（レスポンシブ）"],
+            image(),
+            ThumbnailSize::MediumResponsive,
         );
     ctx.reply_v2_ephemeral(&message).await
 }

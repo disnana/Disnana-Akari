@@ -189,3 +189,40 @@ fn invalid_pages_reject_duplicates_other_channels_and_overlong_non_around_data()
         Err(MessageHistoryError::InvalidPage)
     ));
 }
+
+#[tokio::test]
+async fn history_reads_a_page_with_a_collapsible_and_other_components() {
+    use twilight_model::channel::message::Component;
+
+    let (listener, http) = local().await;
+    let mut history = MessageHistory::new(&http, CHANNEL, HistoryCursor::Latest, 1).unwrap();
+    let mut message = raw_message(19, CHANNEL.get());
+    message["flags"] = json!(32_768);
+    message["components"] = json!([
+        {"type": 24, "items": [{"label": "Details", "components": [{"type": 10, "content": "Text"}]}]},
+        {"type": 12, "items": [{"media": {"url": "https://example.com/image.png"}}]}
+    ]);
+    let body = json!([message]).to_string();
+    let serve = async {
+        crate::slash::tests::exchange_response(
+            &listener,
+            "GET",
+            Some("/channels/2/messages"),
+            Some(&body),
+        )
+        .await
+        .unwrap();
+    };
+    let consume = async {
+        let messages = history.next_page().await.unwrap().unwrap();
+        let [message] = messages.as_slice() else {
+            panic!("expected a single message");
+        };
+        assert_eq!(message.id, Id::new(19));
+        assert!(matches!(
+            message.components.as_slice(),
+            [Component::Unknown(24), Component::MediaGallery(_)]
+        ));
+    };
+    exchange(serve, consume).await;
+}

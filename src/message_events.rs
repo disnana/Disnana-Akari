@@ -13,6 +13,7 @@ use twilight_model::{
         Attachment, ChannelMention,
         message::{Component, Embed, Mention, MessageCall, MessageFlags},
     },
+    gateway::event::GatewayEvent,
     gateway::{
         OpCode,
         event::GatewayEventDeserializer,
@@ -31,7 +32,7 @@ use twilight_model::{
 };
 
 use crate::{
-    Error, ReactionRemoveEmoji, Result,
+    Error, ReactionRemoveEmoji, Result, component_compat,
     interactions::{RadioSubmission, capture_modal_radios},
 };
 
@@ -352,6 +353,24 @@ pub(crate) fn decode_text(
     )
 }
 
+#[derive(Deserialize)]
+struct Dispatch<T> {
+    d: T,
+}
+
+fn decode_message_update(json: &str) -> serde_json::Result<MessageUpdate> {
+    serde_json::from_str::<Dispatch<MessageUpdate>>(json)
+        .map(|payload| payload.d)
+        .or_else(|error| {
+            let mut message = serde_json::from_str::<Dispatch<serde_json::Value>>(json)?.d;
+            if component_compat::normalize_message(&mut message) {
+                serde_json::from_value(message)
+            } else {
+                Err(error)
+            }
+        })
+}
+
 pub(crate) fn decode_text_with_options(
     json: String,
     types: EventTypeFlags,
@@ -366,17 +385,12 @@ pub(crate) fn decode_text_with_options(
         && let Some(header) = GatewayEventDeserializer::from_json(&json)
         && header.op() == OpCode::Dispatch as u8
     {
-        #[derive(Deserialize)]
-        struct Dispatch<T> {
-            d: T,
-        }
-
         match header.event_type() {
             // Twilight 0.18 は、部分更新でも完全な Message を要求する。
             Some("MESSAGE_UPDATE") if types.contains(EventTypeFlags::MESSAGE_UPDATE) => {
                 return Some(
-                    serde_json::from_str::<Dispatch<MessageUpdate>>(&json)
-                        .map(|payload| IncomingEvent::MessageUpdate(payload.d))
+                    decode_message_update(&json)
+                        .map(IncomingEvent::MessageUpdate)
                         .map_err(Error::MessageUpdateDecode),
                 );
             }
@@ -419,7 +433,7 @@ pub(crate) fn decode_text_with_options(
             _ => {}
         }
     }
-    match parse(json, types) {
+    match parse_message_event(json, types) {
         Ok(event) => event.map(|event| Ok(IncomingEvent::Standard(event.into()))),
         Err(error) => Some(
             decode_member_rate_limit(&error, types)
@@ -509,9 +523,57 @@ fn decode_redacted_automod(error: &ReceiveMessageError, types: EventTypeFlags) -
         .map(Event::AutoModerationActionExecution)
 }
 
+fn parse_message_event(
+    json: String,
+    types: EventTypeFlags,
+) -> std::result::Result<Option<GatewayEvent>, ReceiveMessageError> {
+    parse(json, types).or_else(|error| {
+        #[derive(Deserialize, serde::Serialize)]
+        struct Dispatch<'a> {
+            op: u8,
+            s: u64,
+            t: &'a str,
+            d: serde_json::Value,
+        }
+
+        let retry = || {
+            let ReceiveMessageErrorType::Deserializing { event } = error.kind() else {
+                return None;
+            };
+            let mut wire: Dispatch<'_> = serde_json::from_str(event).ok()?;
+            let changed = match wire.t {
+                "MESSAGE_CREATE" => component_compat::normalize_message(&mut wire.d),
+                "INTERACTION_CREATE" => normalize_interaction_messages(&mut wire.d),
+                _ => return None,
+            };
+            if !changed {
+                return None;
+            }
+            let json = serde_json::to_string(&wire).ok()?;
+            parse(json, types).ok()
+        };
+        retry().ok_or(error)
+    })
+}
+
+fn normalize_interaction_messages(data: &mut serde_json::Value) -> bool {
+    let mut changed = data
+        .get_mut("message")
+        .is_some_and(component_compat::normalize_message);
+    if let Some(messages) = data
+        .pointer_mut("/data/resolved/messages")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        for message in messages.values_mut() {
+            changed |= component_compat::normalize_message(message);
+        }
+    }
+    changed
+}
+
 fn decode_interaction(json: String, types: EventTypeFlags) -> Option<Result<IncomingEvent>> {
     let radios = capture_modal_radios(&json);
-    let event = parse(json, types).transpose()?;
+    let event = parse_message_event(json, types).transpose()?;
     Some(event.map_err(Error::from).and_then(|event| {
         let event = match event.into() {
             Event::InteractionCreate(interaction)
@@ -599,6 +661,67 @@ mod tests {
             decode_text(INVALID_EDIT.to_owned(), EventTypeFlags::MESSAGE_UPDATE),
             Some(Err(Error::MessageUpdateDecode(_)))
         ));
+    }
+
+    #[test]
+    fn collapsible_message_command_target_survives_gateway_decoding() {
+        use serde_json::json;
+        use twilight_model::application::interaction::InteractionData;
+
+        let target = |id: &str, components| {
+            json!({
+                "id": id, "channel_id": "2", "type": 0,
+                "author": {"id": "9", "username": "member", "discriminator": "0"},
+                "content": "", "timestamp": "2026-01-01T00:00:00+00:00",
+                "attachments": [], "embeds": [], "mention_everyone": false,
+                "mention_roles": [], "mentions": [], "pinned": false, "tts": false,
+                "components": components
+            })
+        };
+        let payload = json!({
+            "op": 0, "s": 1, "t": "INTERACTION_CREATE",
+            "d": {
+                "id": "5", "application_id": "6", "type": 2, "version": 1, "token": "fixture",
+                "attachment_size_limit": 10485760, "authorizing_integration_owners": {},
+                "data": {"id": "7", "type": 3, "name": "Inspect", "target_id": "8",
+                    "resolved": {"messages": {
+                        "8": target("8", json!([{
+                            "type": 24, "items": [{
+                                "label": "Details",
+                                "components": [{"type": 10, "content": "Text"}]
+                            }]
+                        }])),
+                        "10": target("10", json!([{
+                            "type": 12, "items": [{"media": {"url": "https://example.com/a.png"}}]
+                        }]))
+                    }}
+                }
+            }
+        });
+        for capture_extras in [false, true] {
+            let Some(Ok(IncomingEvent::Standard(Event::InteractionCreate(event)))) =
+                super::decode_text(
+                    payload.to_string(),
+                    EventTypeFlags::INTERACTION_CREATE,
+                    capture_extras,
+                )
+            else {
+                panic!("expected a decoded message command");
+            };
+            let Some(InteractionData::ApplicationCommand(data)) = event.0.data else {
+                panic!("expected command data");
+            };
+            let messages = data.resolved.unwrap().messages;
+            assert_eq!(data.target_id, Some(Id::new(8)));
+            assert_eq!(
+                messages.get(&Id::new(8)).unwrap().components,
+                [Component::Unknown(24)]
+            );
+            assert!(matches!(
+                messages.get(&Id::new(10)).unwrap().components.as_slice(),
+                [Component::MediaGallery(_)]
+            ));
+        }
     }
 
     #[tokio::test]

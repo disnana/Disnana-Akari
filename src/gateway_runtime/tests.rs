@@ -26,6 +26,7 @@ use crate::{
 
 use super::lost_gateway_session;
 
+mod collapsible;
 mod confirmations;
 mod member_queries;
 mod overflow_menu;

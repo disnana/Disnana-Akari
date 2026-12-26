@@ -159,3 +159,28 @@ async fn rejects_unrelated_or_malformed_responses_and_surfaces_rest_failures() {
     };
     exchange(serve, consume).await;
 }
+
+#[tokio::test]
+async fn collapsible_forward_keeps_the_message_snapshot() {
+    use twilight_model::channel::message::Component;
+
+    let (listener, http) = local().await;
+    let mut response = raw_forward();
+    response["message_snapshots"][0]["message"]["components"] = json!([{
+        "type": 24, "items": [{
+            "label": "Details",
+            "components": [{"type": 10, "content": "Text"}]
+        }]
+    }]);
+    exchange(reply(&listener, "200 OK", response), async {
+        let forwarded = forward_message(&http, SOURCE_CHANNEL, SOURCE_MESSAGE, DESTINATION)
+            .await
+            .unwrap();
+        let [snapshot] = forwarded.message_snapshots.as_slice() else {
+            panic!("expected a single snapshot");
+        };
+        assert_eq!(snapshot.message.content, "snapshot");
+        assert_eq!(snapshot.message.components, [Component::Unknown(24)]);
+    })
+    .await;
+}
