@@ -7,7 +7,7 @@ pub use dynamic_id::{DynamicId, DynamicIdRef};
 pub(crate) use dynamic_id::{
     invalid_namespace as invalid_dynamic_namespace, valid_namespace as valid_dynamic_namespace,
 };
-pub use v2::{ComponentsV2, FileDisplay, Media};
+pub use v2::{ComponentsV2, FileDisplay, Media, ThumbnailSize};
 
 use std::collections::HashSet;
 
